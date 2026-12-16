@@ -75,17 +75,20 @@ type lab struct {
 	session int
 	frames  atomic.Int64
 	hostile []netip.Addr
+	screen  *desk
+	onAir   atomic.Int64 // calls of OnBroadcast
 }
 
 func newLab(t *testing.T) *lab {
-	l := &lab{T: t, dir: t.TempDir(), session: freePort(t)}
+	l := &lab{T: t, dir: t.TempDir(), session: freePort(t), screen: &desk{}}
 	udp := freePort(t)
 	l.net = student.Network{Policy: policy, Seeker: discovery.Seeker{Port: uint16(udp), Policy: policy,
 		Targets: func() []netip.Addr { return []netip.Addr{netip.MustParseAddr("127.0.0.1")} }}}
 	var err error
 	l.svc, err = teacher.NewService(teacher.ServerConfig{Dir: l.dir, Hostname: "OGRETMEN", Host: "127.0.0.1",
 		Ports: teacher.Ports{UDP: udp, Session: l.session}, Policy: policy, Log: slog.New(slog.DiscardHandler),
-		OnChange: func() {}, OnFrame: func(string, uint32) { l.frames.Add(1) }})
+		OnChange: func() {}, OnFrame: func(string, uint32) { l.frames.Add(1) },
+		Screen: l.screen, OnBroadcast: func(on bool) { l.screen.covered.Store(on); l.onAir.Add(1) }})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -162,12 +165,13 @@ type pupil struct {
 	ind    *indicator
 	cam    *camera
 	hands  *hands
+	wall   *wall
 	status atomic.Value
 	stop   context.CancelFunc
 }
 
 func (l *lab) pupil(name string) *pupil {
-	p := &pupil{name: name, store: student.Store{Dir: filepath.Join(l.T.TempDir(), "student")}, ind: &indicator{}}
+	p := &pupil{name: name, store: student.Store{Dir: filepath.Join(l.T.TempDir(), "student")}, ind: &indicator{}, wall: &wall{}}
 	p.cam = &camera{ind: p.ind}
 	p.hands = &hands{ind: p.ind}
 	p.status.Store(student.Status(""))
@@ -199,12 +203,13 @@ func (l *lab) pair(p *pupil) {
 }
 
 func (l *lab) run(p *pupil) {
-	a := student.NewAgent(p.store, p.name, p.cam, p.hands, p.ind, slog.New(slog.DiscardHandler))
+	a := student.NewAgent(p.store, p.name, p.cam, p.hands, p.ind, p.wall, slog.New(slog.DiscardHandler))
 	a.Policy, a.Seeker = policy, l.net.Seeker
 	a.OnStatus = func(s student.Status) { p.status.Store(s) }
 	a.Wait = func(int) time.Duration { return 50 * time.Millisecond }
 	a.RecheckPairing = 100 * time.Millisecond
 	a.InputTimeout = 1500 * time.Millisecond
+	a.PictureTimeout = 1500 * time.Millisecond
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	go func() { a.Run(ctx); close(done) }()

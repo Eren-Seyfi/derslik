@@ -52,6 +52,7 @@ type Agent struct {
 	Seeker    discovery.Seeker
 	Capturer  capture.Capturer
 	Indicator Indicator
+	Projector Projector
 	Keyboard  *input.Keyboard
 	Log       *slog.Logger
 	OnStatus  func(Status)
@@ -63,13 +64,15 @@ type Agent struct {
 	Wait     func(failures int) time.Duration
 	// InputTimeout ends control when the teacher goes silent.
 	InputTimeout time.Duration
+	// PictureTimeout hides a broadcast that sends nothing.
+	PictureTimeout time.Duration
 }
 
 // NewAgent fills in the production settings.
-func NewAgent(store Store, hostname string, c capture.Capturer, inj input.Injector, ind Indicator, log *slog.Logger) *Agent {
+func NewAgent(store Store, hostname string, c capture.Capturer, inj input.Injector, ind Indicator, pro Projector, log *slog.Logger) *Agent {
 	policy := netguard.Default()
 	return &Agent{
-		Store: store, Hostname: hostname, Policy: policy, Capturer: c, Indicator: ind, Log: log,
+		Store: store, Hostname: hostname, Policy: policy, Capturer: c, Indicator: ind, Projector: pro, Log: log,
 		Keyboard:       input.NewKeyboard(inj),
 		Seeker:         discovery.Seeker{Port: netguard.UDPPort, Policy: policy},
 		OnStatus:       func(Status) {},
@@ -77,6 +80,7 @@ func NewAgent(store Store, hostname string, c capture.Capturer, inj input.Inject
 		LongWait:       5 * time.Minute,
 		Wait:           backoff.Reconnect,
 		InputTimeout:   inputTimeout,
+		PictureTimeout: pictureTimeout,
 	}
 }
 
@@ -240,14 +244,23 @@ func (a *Agent) session(ctx context.Context, c *transport.Conn) error {
 	// One watch at a time: stop waits for the indicator to go away before the
 	// next watch may show it again.
 	var now *running
+	var cast *broadcast
 	defer func() {
-		cancel() // a hanging send must not keep keys pressed or the notice up
+		cancel() // a hanging send must not keep keys pressed or a window up
 		now.stop()
+		cast.stop()
 	}()
 	for {
-		m, _, err := c.Recv(ctx)
+		m, f, err := c.Recv(ctx)
 		if err != nil {
 			return sessionError(err)
+		}
+		if f != nil {
+			// Pictures of a stopped broadcast may still be on their way.
+			if cast != nil && f.ID == cast.id {
+				cast.pictures.Put(f.JPEG)
+			}
+			continue
 		}
 		switch m := m.(type) {
 		case protocol.WatchStart:
@@ -275,6 +288,14 @@ func (a *Agent) session(ctx context.Context, c *transport.Conn) error {
 		case protocol.Input:
 			if now != nil {
 				now.control.apply(m)
+			}
+		case protocol.BroadcastStart:
+			cast.stop()
+			cast = a.startBroadcast(ctx, c, m.BroadcastID)
+		case protocol.BroadcastStop:
+			if cast != nil && m.BroadcastID == cast.id {
+				cast.stop()
+				cast = nil
 			}
 		}
 	}

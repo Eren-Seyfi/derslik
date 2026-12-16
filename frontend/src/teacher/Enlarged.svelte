@@ -2,6 +2,7 @@
   import { onMount } from "svelte";
   import { Control, Service, type DeviceView } from "../../bindings/derslik/internal/teacher";
   import { messageOf } from "../shared/errors";
+  import { Painter } from "../shared/painter";
   import type { Classroom } from "./classroom.svelte";
   import { inputEvent, InputQueue } from "./inputQueue";
   import { pictureArea, toRatio, Wheel } from "./pointer";
@@ -29,37 +30,15 @@
               : "Görüntü bekleniyor…",
   );
 
-  // One picture is loaded at a time. If newer ones arrive meanwhile, only the
-  // newest follows, so a slow window skips frames and never falls behind.
-  let loading = false;
-  async function draw() {
-    if (loading) return;
-    loading = true;
-    try {
-      let last = 0;
-      for (let seq = room.pictures[device.id] ?? 0; seq !== 0 && seq !== last; seq = room.pictures[device.id] ?? 0) {
-        last = seq;
-        const response = await fetch(`/frames/${device.id}?s=${seq}`);
-        if (!response.ok) break;
-        const picture = await createImageBitmap(await response.blob());
-        if (!canvas) break;
-        if (canvas.width !== picture.width || canvas.height !== picture.height) {
-          canvas.width = picture.width;
-          canvas.height = picture.height;
-        }
-        canvas.getContext("2d")!.drawImage(picture, 0, 0);
-        picture.close();
-        drawn = seq;
-      }
-    } catch {
-      // The next picture tries again.
-    } finally {
-      loading = false;
-    }
-  }
+  const painter = new Painter(
+    () => canvas,
+    () => room.pictures[device.id] ?? 0,
+    (seq) => `/frames/${device.id}?s=${seq}`,
+    (seq) => (drawn = seq),
+  );
 
   $effect(() => {
-    if (room.pictures[device.id]) void draw();
+    if (room.pictures[device.id]) void painter.draw();
   });
 
   // Input leaves this window only while the student side has confirmed control.
@@ -204,7 +183,7 @@
 </div>
 
 <style>
-  .enlarged { height: 100vh; display: flex; flex-direction: column; background: var(--screen); }
+  .enlarged { height: 100%; display: flex; flex-direction: column; background: var(--screen); }
   header {
     display: flex;
     align-items: center;

@@ -6,6 +6,7 @@ import (
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 
+	"derslik/internal/capture"
 	"derslik/internal/config"
 	"derslik/internal/netguard"
 	"derslik/internal/teacher"
@@ -26,6 +27,7 @@ const (
 func runTeacher(assets fs.FS, icon []byte, opts config.Options) error {
 	log := openLog(filepath.Join(opts.TeacherDir(), "logs", "app.log"))
 	var app *application.App
+	var window *application.WebviewWindow
 	svc, err := teacher.NewService(teacher.ServerConfig{
 		Dir:      opts.TeacherDir(),
 		Hostname: hostname(),
@@ -34,11 +36,13 @@ func runTeacher(assets fs.FS, icon []byte, opts config.Options) error {
 		Log:      log,
 		OnChange: func() { app.Event.Emit(eventState) },
 		OnFrame:  func(id string, seq uint32) { app.Event.Emit(eventFrame, FrameEvent{id, seq}) },
+		Screen:   capture.New(),
+		// The class must not see the grid with everybody's screens in it.
+		OnBroadcast: func(on bool) { window.SetContentProtection(on) },
 	})
 	if err != nil {
 		return err
 	}
-	var window *application.WebviewWindow
 	o := baseOptions(assets, icon, opts, "teacher", log, svc.FrameHandler)
 	o.Services = []application.Service{application.NewService(svc)}
 	o.OnShutdown = svc.Close

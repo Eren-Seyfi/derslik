@@ -108,30 +108,30 @@ func testJPEG(t testing.TB, w, h int) []byte {
 }
 
 func TestFrameRoundTrip(t *testing.T) {
-	in := Frame{WatchID: 7, Seq: 9, Captured: time.UnixMilli(1700000000123), Width: 32, Height: 18, JPEG: testJPEG(t, 32, 18)}
-	data, err := EncodeFrame(in)
+	in := Frame{ID: 7, Seq: 9, Captured: time.UnixMilli(1700000000123), Width: 32, Height: 18, JPEG: testJPEG(t, 32, 18)}
+	data, err := EncodeFrame(FromStudent, in)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if out, err := DecodeFrame(data); err != nil || !reflect.DeepEqual(in, out) {
+	if out, err := DecodeFrame(FromStudent, data); err != nil || !reflect.DeepEqual(in, out) {
 		t.Fatalf("got %+v, %v", out, err)
 	}
 	for i := range 4 { // format, type and reserved bytes
 		bad := bytes.Clone(data)
 		bad[i] ^= 0xff
-		if _, err := DecodeFrame(bad); err == nil {
+		if _, err := DecodeFrame(FromStudent, bad); err == nil {
 			t.Errorf("header byte %d not checked", i)
 		}
 	}
 	lying := bytes.Clone(data)
 	lying[21]++
-	if _, err := DecodeFrame(lying); err == nil {
+	if _, err := DecodeFrame(FromStudent, lying); err == nil {
 		t.Error("JPEG size mismatch accepted")
 	}
-	if _, err := DecodeFrame(data[:HeaderSize]); err == nil {
+	if _, err := DecodeFrame(FromStudent, data[:HeaderSize]); err == nil {
 		t.Error("frame without image accepted")
 	}
-	if _, err := DecodeFrame(make([]byte, MaxFrame+1)); err == nil {
+	if _, err := DecodeFrame(FromStudent, make([]byte, MaxFrame+1)); err == nil {
 		t.Error("oversized frame accepted")
 	}
 }
@@ -161,7 +161,38 @@ func FuzzDecode(f *testing.F) {
 }
 
 func FuzzDecodeFrame(f *testing.F) {
-	b, _ := EncodeFrame(Frame{WatchID: 1, Width: 8, Height: 8, JPEG: testJPEG(f, 8, 8)})
+	b, _ := EncodeFrame(FromStudent, Frame{ID: 1, Width: 8, Height: 8, JPEG: testJPEG(f, 8, 8)})
 	f.Add(b)
-	f.Fuzz(func(t *testing.T, data []byte) { DecodeFrame(data) })
+	f.Fuzz(func(t *testing.T, data []byte) { DecodeFrame(FromStudent, data) })
+}
+
+// Each side may send only its own kind of picture, and the broadcast is small.
+func TestFrameDirections(t *testing.T) {
+	f := Frame{ID: 1, Seq: 1, Width: 32, Height: 18, JPEG: testJPEG(t, 32, 18)}
+	for _, from := range []Direction{FromStudent, FromTeacher} {
+		data, err := EncodeFrame(from, f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, as := range []Direction{FromStudent, FromTeacher, PairFromStudent, PairFromTeacher} {
+			if _, err := DecodeFrame(as, data); (err == nil) != (as == from) {
+				t.Errorf("sent as %d, read as %d: %v", from, as, err)
+			}
+		}
+	}
+	big := Frame{ID: 1, Width: 1281, Height: 720, JPEG: testJPEG(t, 1281, 720)}
+	if _, err := EncodeFrame(FromTeacher, big); err == nil {
+		t.Error("encoded a broadcast that is too large")
+	}
+	data, err := EncodeFrame(FromStudent, big)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data[1] = frameRules[FromTeacher].kind
+	if _, err := DecodeFrame(FromTeacher, data); err == nil {
+		t.Error("accepted a broadcast that is too large")
+	}
+	if _, err := EncodeFrame(PairFromTeacher, f); err == nil {
+		t.Error("pairing can send pictures")
+	}
 }

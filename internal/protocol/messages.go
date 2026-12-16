@@ -12,7 +12,7 @@ import (
 )
 
 // Version changes whenever the two sides can no longer talk to each other.
-const Version = 2
+const Version = 3
 
 const (
 	MaxText  = 16 << 10
@@ -128,6 +128,21 @@ const (
 	scanPrefix = 0xe000 // extended keys, such as the arrows
 )
 
+// The teacher's own screen. Its pictures are frames, see frame.go.
+type (
+	BroadcastStart struct {
+		BroadcastID uint32 `json:"broadcastId"`
+	}
+	BroadcastStop struct {
+		BroadcastID uint32 `json:"broadcastId"`
+	}
+	// BroadcastShowing tells whether the student's screen shows the broadcast.
+	BroadcastShowing struct {
+		BroadcastID uint32 `json:"broadcastId"`
+		Showing     bool   `json:"showing"`
+	}
+)
+
 // Reasons in WatchStopped and ControlStopped.
 const (
 	ReasonRequested = "requested"
@@ -159,24 +174,27 @@ type (
 	PairDone struct{}
 )
 
-func (Hello) kind() string          { return "hello" }
-func (Welcome) kind() string        { return "welcome" }
-func (WatchStart) kind() string     { return "watch_start" }
-func (WatchStarted) kind() string   { return "watch_started" }
-func (WatchStop) kind() string      { return "watch_stop" }
-func (WatchStopped) kind() string   { return "watch_stopped" }
-func (WatchView) kind() string      { return "watch_view" }
-func (ControlStart) kind() string   { return "control_start" }
-func (ControlStarted) kind() string { return "control_started" }
-func (ControlStop) kind() string    { return "control_stop" }
-func (ControlStopped) kind() string { return "control_stopped" }
-func (Input) kind() string          { return "input" }
-func (PairHello) kind() string      { return "pair_hello" }
-func (PakeA) kind() string          { return "pake_a" }
-func (PakeB) kind() string          { return "pake_b" }
-func (PakeC) kind() string          { return "pake_c" }
-func (PairWait) kind() string       { return "pair_wait" }
-func (PairDone) kind() string       { return "pair_done" }
+func (Hello) kind() string            { return "hello" }
+func (Welcome) kind() string          { return "welcome" }
+func (WatchStart) kind() string       { return "watch_start" }
+func (WatchStarted) kind() string     { return "watch_started" }
+func (WatchStop) kind() string        { return "watch_stop" }
+func (WatchStopped) kind() string     { return "watch_stopped" }
+func (WatchView) kind() string        { return "watch_view" }
+func (ControlStart) kind() string     { return "control_start" }
+func (ControlStarted) kind() string   { return "control_started" }
+func (ControlStop) kind() string      { return "control_stop" }
+func (ControlStopped) kind() string   { return "control_stopped" }
+func (Input) kind() string            { return "input" }
+func (BroadcastStart) kind() string   { return "broadcast_start" }
+func (BroadcastStop) kind() string    { return "broadcast_stop" }
+func (BroadcastShowing) kind() string { return "broadcast_showing" }
+func (PairHello) kind() string        { return "pair_hello" }
+func (PakeA) kind() string            { return "pake_a" }
+func (PakeB) kind() string            { return "pake_b" }
+func (PakeC) kind() string            { return "pake_c" }
+func (PairWait) kind() string         { return "pair_wait" }
+func (PairDone) kind() string         { return "pair_done" }
 
 func check(ok bool, field string) error {
 	if !ok {
@@ -235,8 +253,11 @@ func (e InputEvent) Validate() error {
 	}
 	return check(false, "girdi türü")
 }
-func (m WatchStarted) Validate() error { return check(m.WatchID > 0, "watchId") }
-func (m WatchStop) Validate() error    { return check(m.WatchID > 0, "watchId") }
+func (m BroadcastStart) Validate() error   { return check(m.BroadcastID > 0, "broadcastId") }
+func (m BroadcastStop) Validate() error    { return check(m.BroadcastID > 0, "broadcastId") }
+func (m BroadcastShowing) Validate() error { return check(m.BroadcastID > 0, "broadcastId") }
+func (m WatchStarted) Validate() error     { return check(m.WatchID > 0, "watchId") }
+func (m WatchStop) Validate() error        { return check(m.WatchID > 0, "watchId") }
 func (m WatchStopped) Validate() error {
 	known := m.Reason == ReasonRequested || m.Reason == ReasonIndicator || m.Reason == ReasonCapture
 	return errors.Join(check(m.WatchID > 0, "watchId"), check(known, "reason"))
@@ -285,9 +306,10 @@ func CleanName(s, fallback string) string {
 // decoders lists the only messages each side may send.
 var decoders = map[Direction]map[string]func([]byte) (Message, error){
 	FromStudent: {"hello": into[Hello], "watch_started": into[WatchStarted], "watch_stopped": into[WatchStopped],
-		"control_started": into[ControlStarted], "control_stopped": into[ControlStopped]},
+		"control_started": into[ControlStarted], "control_stopped": into[ControlStopped], "broadcast_showing": into[BroadcastShowing]},
 	FromTeacher: {"welcome": into[Welcome], "watch_start": into[WatchStart], "watch_stop": into[WatchStop],
-		"watch_view": into[WatchView], "control_start": into[ControlStart], "control_stop": into[ControlStop], "input": into[Input]},
+		"watch_view": into[WatchView], "control_start": into[ControlStart], "control_stop": into[ControlStop], "input": into[Input],
+		"broadcast_start": into[BroadcastStart], "broadcast_stop": into[BroadcastStop]},
 	PairFromStudent: {"pair_hello": into[PairHello], "pake_b": into[PakeB], "pair_wait": into[PairWait], "pair_done": into[PairDone]},
 	PairFromTeacher: {"pake_a": into[PakeA], "pake_c": into[PakeC]},
 }

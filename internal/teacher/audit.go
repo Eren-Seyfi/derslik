@@ -24,14 +24,16 @@ type AuditEntry struct {
 }
 
 const (
-	EventLessonStarted  = "lesson_started"
-	EventLessonStopped  = "lesson_stopped"
-	EventWatchStarted   = "watch_started"
-	EventWatchStopped   = "watch_stopped"
-	EventControlStarted = "control_started"
-	EventControlStopped = "control_stopped"
-	EventPaired         = "paired"
-	EventRemoved        = "removed"
+	EventLessonStarted    = "lesson_started"
+	EventLessonStopped    = "lesson_stopped"
+	EventWatchStarted     = "watch_started"
+	EventWatchStopped     = "watch_stopped"
+	EventControlStarted   = "control_started"
+	EventControlStopped   = "control_stopped"
+	EventBroadcastStarted = "broadcast_started"
+	EventBroadcastStopped = "broadcast_stopped"
+	EventPaired           = "paired"
+	EventRemoved          = "removed"
 )
 
 type audit struct {

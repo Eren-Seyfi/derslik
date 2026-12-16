@@ -1,5 +1,5 @@
 # Geliştirme: make dev-teacher / make dev-student / make dev-pair
-# Windows:    make windows
+# Windows:    make windows  (Windows'a kopyalanacak klasör: bin/kurulum)
 DEV_TAGS := sinifdev
 DATA     := .devdata
 .NOTPARALLEL:
@@ -33,5 +33,7 @@ test:
 windows: frontend
 	wails3 generate syso -arch amd64 -icon build/icon.ico -manifest build/sinif.exe.manifest -info build/info.json -out rsrc_windows_amd64.syso
 	CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -tags production -ldflags "-s -w -H windowsgui" -o bin/sinif.exe .
+	rm -rf bin/kurulum && mkdir bin/kurulum
+	cp bin/sinif.exe scripts/Kur.cmd scripts/windows-test-setup.ps1 bin/kurulum/
 
 check: test windows

@@ -1,26 +1,46 @@
 ﻿<#
 Aşama 5'teki kurulum dosyası gelene kadar deneme kurulumu yapar.
-Yönetici PowerShell'de, sinif.exe ile aynı klasörde çalıştırın:
+Kolay yol: aynı klasördeki Kur.cmd dosyasına çift tıklayın.
 
-  powershell -ExecutionPolicy Bypass -File .\windows-test-setup.ps1 -Role teacher
-  powershell -ExecutionPolicy Bypass -File .\windows-test-setup.ps1 -Role student
-  powershell -ExecutionPolicy Bypass -File .\windows-test-setup.ps1 -Remove
+Elle çalıştırmak için, yönetici PowerShell'de:
 
--Remove programı ve tüm eşleşmeleri siler.
+  powershell -ExecutionPolicy Bypass -File .\windows-test-setup.ps1 [-Role teacher | -Role student | -Remove]
+
+Seçenek verilmezse sorar. -Remove programı ve tüm eşleşmeleri siler.
 #>
 #Requires -RunAsAdministrator
-[CmdletBinding(DefaultParameterSetName = 'Install')]
 param(
-    [Parameter(Mandatory, ParameterSetName = 'Install')][ValidateSet('teacher', 'student')][string]$Role,
-    [Parameter(ParameterSetName = 'Install')][string]$Exe = (Join-Path $PSScriptRoot 'sinif.exe'),
-    [Parameter(Mandatory, ParameterSetName = 'Remove')][switch]$Remove
+    [ValidateSet('teacher', 'student')][string]$Role,
+    [string]$Exe,
+    [switch]$Remove
 )
 $ErrorActionPreference = 'Stop'
+
+# Parametre varsayılanı olarak yazılmaz: PowerShell 5.1'de $PSScriptRoot orada boş kalabilir.
+if (-not $Exe) { $Exe = Join-Path $PSScriptRoot 'sinif.exe' }
+
+if (-not $Role -and -not $Remove) {
+    Write-Host ''
+    Write-Host 'Bu bilgisayar kimin?'
+    Write-Host '  1  Öğretmen bilgisayarı'
+    Write-Host '  2  Öğrenci bilgisayarı'
+    Write-Host '  3  Programı kaldır (eşleşmeler de silinir)'
+    do { $choice = "$(Read-Host '1, 2 veya 3 yazıp Enter''a basın')".Trim() } until ($choice -in '1', '2', '3')
+    switch ($choice) {
+        '1' { $Role = 'teacher' }
+        '2' { $Role = 'student' }
+        '3' { $Remove = $true }
+    }
+}
+if (-not $Remove -and -not (Test-Path -LiteralPath $Exe)) {
+    throw "sinif.exe bulunamadı: $Exe. Kurulum klasöründeki tüm dosyaları birlikte kopyalayın."
+}
 
 $program = Join-Path ([Environment]::GetFolderPath('ProgramFiles')) 'Sinif'
 $data = Join-Path ([Environment]::GetFolderPath('CommonApplicationData')) 'Sinif'
 $target = Join-Path $program 'sinif.exe'
 $ruleGroup = 'Sinif'
+$shortcut = Join-Path ([Environment]::GetFolderPath('CommonDesktopDirectory')) 'Sinif.lnk'
 
 # Yerelleştirilmiş grup adları yerine SID: Türkçe Windows'ta "Users" yoktur.
 $system = '*S-1-5-18'
@@ -49,14 +69,13 @@ Get-NetFirewallRule -Group $ruleGroup -ErrorAction SilentlyContinue | Remove-Net
 Start-Sleep -Milliseconds 500
 
 if ($Remove) {
-    foreach ($path in $program, $data) {
+    foreach ($path in $program, $data, $shortcut) {
         if (Test-Path -LiteralPath $path) { Remove-Item -LiteralPath $path -Recurse -Force }
     }
     Write-Host 'Program, ayarlar ve eşleşmeler silindi.'
     return
 }
 
-if (-not (Test-Path -LiteralPath $Exe)) { throw "sinif.exe bulunamadı: $Exe" }
 New-Item -ItemType Directory -Path $program -Force | Out-Null
 Copy-Item -LiteralPath $Exe -Destination $target -Force
 
@@ -77,13 +96,18 @@ $client = '{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}'
 $webview = @("HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\$client", "HKLM:\SOFTWARE\Microsoft\EdgeUpdate\Clients\$client") | Where-Object { Test-Path $_ }
 if (-not $webview) { Write-Warning 'Microsoft Edge WebView2 Runtime bu bilgisayarda bulunamadı. Program penceresi açılmayabilir.' }
 
-Write-Host "Kuruldu: $target ($Role)"
-if ($Role -eq 'teacher') {
-    Write-Host 'Programı yönetici olmayan bir pencereden başlatın:'
-    Write-Host "  & '$target'"
-} else {
-    Write-Host 'Önce eşleştirin (yönetici onayı ister):'
-    Write-Host "  & '$target' --pair"
-    Write-Host 'Sonra yönetici olmayan bir pencereden normal modda başlatın:'
-    Write-Host "  & '$target'"
+$link = (New-Object -ComObject WScript.Shell).CreateShortcut($shortcut)
+$link.TargetPath = $target
+$link.WorkingDirectory = $program
+$link.Save()
+
+Write-Host ''
+Write-Host "Kuruldu: $target" -ForegroundColor Green
+if ($Role -eq 'student') {
+    Write-Host 'Eşleştirme ekranı açılıyor. Görünen kodu öğretmen bilgisayarında "Cihaz ekle" ekranına yazın.'
+    Start-Process -FilePath $target -ArgumentList '--pair' -Wait
+}
+Write-Host 'Şimdi masaüstündeki "Sinif" simgesine çift tıklayarak programı başlatın. Bu pencereyi kapatabilirsiniz.'
+if ($Role -eq 'student') {
+    Write-Host 'Program pencere açmaz; saatin yanında simgesi görünür. Bu deneme kurulumunda bilgisayar her açıldığında simgeye yeniden çift tıklamanız gerekir.'
 }

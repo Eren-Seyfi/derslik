@@ -6,7 +6,12 @@
   import DeviceTile from "./DeviceTile.svelte";
   import RemoveDevice from "./RemoveDevice.svelte";
 
-  let { room, devices, lesson }: { room: Classroom; devices: DeviceView[]; lesson: boolean } = $props();
+  let { room, devices, lesson, broadcasting }: {
+    room: Classroom;
+    devices: DeviceView[];
+    lesson: boolean;
+    broadcasting: boolean;
+  } = $props();
 
   let adding = $state(false);
   let removing = $state.raw<DeviceView>();
@@ -92,6 +97,9 @@
       </p>
     </div>
     <button class="quiet" onclick={() => (adding = true)}>Cihaz ekle</button>
+    {#if !broadcasting}
+      <button class="quiet" onclick={() => room.run(() => Service.StartBroadcast())} disabled={devices.length === 0}>Ekranımı yayınla</button>
+    {/if}
     <button class="lesson-button" onclick={toggleLesson} disabled={busy || (!lesson && devices.length === 0)}>
       {lesson ? "Dersi bitir" : "Dersi başlat"}
     </button>
@@ -145,7 +153,7 @@
 {/if}
 
 <style>
-  .lab { height: 100vh; display: flex; flex-direction: column; }
+  .lab { height: 100%; display: flex; flex-direction: column; }
   header {
     display: flex;
     align-items: center;

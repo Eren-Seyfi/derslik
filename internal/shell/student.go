@@ -29,8 +29,9 @@ var trayText = map[student.Status]string{
 func runStudent(assets fs.FS, icon, trayIcon []byte, opts config.Options) error {
 	log := studentLog(opts)
 	page := &IndicatorPage{want: student.ModeWatch}
-	o := baseOptions(assets, icon, opts, "student", log, passThrough)
-	o.Services = []application.Service{application.NewService(page)}
+	cast := &BroadcastPage{}
+	o := baseOptions(assets, icon, opts, "student", log, cast.serve)
+	o.Services = []application.Service{application.NewService(page), application.NewService(cast)}
 	o.Windows.DisableQuitOnLastWindowClosed = true
 	o.Linux.DisableQuitOnLastWindowClosed = true
 	app := application.New(o)
@@ -41,7 +42,9 @@ func runStudent(assets fs.FS, icon, trayIcon []byte, opts config.Options) error 
 	tray := app.SystemTray.New().SetIcon(trayIcon).SetMenu(menu)
 	tray.SetTooltip("Sınıf")
 
-	agent := student.NewAgent(student.Store{Dir: opts.StudentDir()}, hostname(), capture.New(), input.New(log), newIndicator(app, page), log)
+	notice := newIndicator(app, page, cast)
+	agent := student.NewAgent(student.Store{Dir: opts.StudentDir()}, hostname(), capture.New(), input.New(log),
+		notice, newProjector(app, cast, notice), log)
 	agent.OnStatus = func(s student.Status) {
 		status.SetLabel(trayText[s])
 		menu.Update()
@@ -93,6 +96,7 @@ type indicator struct {
 	app    *application.App
 	window *application.WebviewWindow
 	page   *IndicatorPage
+	cast   *BroadcastPage // repeats the notice, see there
 }
 
 const (
@@ -104,7 +108,7 @@ const (
 	indicatorStyle = 0x08000000 | 0x00010000 | 0x00000080 | 0x00000008
 )
 
-func newIndicator(app *application.App, page *IndicatorPage) *indicator {
+func newIndicator(app *application.App, page *IndicatorPage, cast *BroadcastPage) *indicator {
 	w := app.Window.NewWithOptions(application.WebviewWindowOptions{
 		Name: "indicator", Title: "Ekranınız izleniyor", URL: "/?view=indicator",
 		Width: indicatorWidth, Height: indicatorHeight,
@@ -116,12 +120,14 @@ func newIndicator(app *application.App, page *IndicatorPage) *indicator {
 	// Alt+F4 and friends do nothing. Only Hide removes the notice, and the
 	// capture loop calls it after the last picture.
 	w.RegisterHook(events.Common.WindowClosing, func(e *application.WindowEvent) { e.Cancel() })
-	return &indicator{app, w, page}
+	return &indicator{app, w, page, cast}
 }
 
 func (i *indicator) Show(ctx context.Context, mode student.Mode) error {
 	i.page.set(mode)
 	i.app.Event.Emit(eventIndicator, string(mode))
+	i.cast.setNotice(mode)
+	i.app.Event.Emit(eventNotice, string(mode))
 	if !i.window.IsVisible() {
 		i.window.Show()
 	}
@@ -147,4 +153,15 @@ func (i *indicator) Visible() bool {
 	return i.page.drawn() != "" && i.window.IsVisible() && !i.window.IsMinimised()
 }
 
-func (i *indicator) Hide() { i.window.Hide() }
+func (i *indicator) Hide() {
+	i.window.Hide()
+	i.cast.setNotice("")
+	i.app.Event.Emit(eventNotice, "")
+}
+
+// raise puts the notice back above other topmost windows.
+func (i *indicator) raise() {
+	if i.window.IsVisible() {
+		i.window.SetAlwaysOnTop(true)
+	}
+}

@@ -187,7 +187,7 @@ func (w watch) frame(enc *capture.Encoder, want protocol.WatchView, seq uint32) 
 			return nil, err
 		}
 	}
-	return protocol.EncodeFrame(protocol.Frame{WatchID: w.id, Seq: seq, Captured: now, Width: width, Height: height, JPEG: jpg})
+	return protocol.EncodeFrame(protocol.FromStudent, protocol.Frame{ID: w.id, Seq: seq, Captured: now, Width: width, Height: height, JPEG: jpg})
 }
 
 func (w watch) send(ctx context.Context, frames *stream.Latest[[]byte]) error {

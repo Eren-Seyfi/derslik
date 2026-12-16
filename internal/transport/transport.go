@@ -36,7 +36,7 @@ type Conn struct {
 
 func newConn(ws *websocket.Conn, in protocol.Direction) *Conn {
 	limit := int64(protocol.MaxText)
-	if in == protocol.FromStudent { // the only side that sends frames
+	if protocol.CarriesFrames(in) {
 		limit = protocol.MaxFrame
 	}
 	ws.SetReadLimit(limit)
@@ -123,10 +123,7 @@ func (c *Conn) Recv(ctx context.Context) (protocol.Message, *protocol.Frame, err
 		m, err := protocol.Decode(c.in, b)
 		return m, nil, err
 	}
-	if c.in != protocol.FromStudent {
-		return nil, nil, fmt.Errorf("%w: beklenmeyen kare", protocol.ErrInvalid)
-	}
-	f, err := protocol.DecodeFrame(b)
+	f, err := protocol.DecodeFrame(c.in, b)
 	if err != nil {
 		return nil, nil, err
 	}

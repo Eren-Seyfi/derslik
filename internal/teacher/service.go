@@ -31,6 +31,7 @@ type State struct {
 	LessonSeconds int          `json:"lessonSeconds"`
 	Enlarged      string       `json:"enlarged"` // device id, or empty for the grid
 	Control       Control      `json:"control"`
+	Broadcast     Broadcast    `json:"broadcast"`
 }
 
 // Service is the teacher interface's only way into the program.
@@ -72,9 +73,9 @@ func (s *Service) State() State {
 		if _, err := os.Stat(s.identityPath()); errors.Is(err, fs.ErrNotExist) {
 			phase = PhaseSetup
 		}
-		return State{Phase: phase, Devices: []DeviceView{}, Control: ControlOff}
+		return State{Phase: phase, Devices: []DeviceView{}, Control: ControlOff, Broadcast: BroadcastOff}
 	}
-	st := State{Phase: PhaseOpen, Devices: srv.Devices()}
+	st := State{Phase: PhaseOpen, Devices: srv.Devices(), Broadcast: srv.Broadcast()}
 	st.Enlarged, st.Control = srv.Enlarged()
 	if start, ok := srv.Lesson(); ok {
 		st.Lesson, st.LessonSeconds = true, int(time.Since(start).Seconds())
@@ -161,6 +162,25 @@ func (s *Service) StopLesson() error {
 		return err
 	}
 	srv.StopLesson()
+	return nil
+}
+
+// StartBroadcast shows the teacher's screen on every connected student.
+func (s *Service) StartBroadcast() error {
+	srv, err := s.open()
+	if err != nil {
+		return err
+	}
+	srv.StartBroadcast()
+	return nil
+}
+
+func (s *Service) StopBroadcast() error {
+	srv, err := s.open()
+	if err != nil {
+		return err
+	}
+	srv.StopBroadcast()
 	return nil
 }
 

@@ -13,10 +13,12 @@ import (
 	"sync"
 	"time"
 
+	"derslik/internal/capture"
 	"derslik/internal/discovery"
 	"derslik/internal/identity"
 	"derslik/internal/netguard"
 	"derslik/internal/protocol"
+	"derslik/internal/stream"
 	"derslik/internal/transport"
 )
 
@@ -57,6 +59,10 @@ type ServerConfig struct {
 	Log      *slog.Logger
 	OnChange func()                      // something in State changed
 	OnFrame  func(id string, seq uint32) // a new picture is ready
+
+	Screen capture.Capturer // the teacher's own, for broadcasts
+	// OnBroadcast runs before the first and after the last captured picture.
+	OnBroadcast func(on bool)
 }
 
 // Server exists only while the teacher is logged in.
@@ -77,6 +83,10 @@ type Server struct {
 	lesson   time.Time            // zero while no lesson runs
 	adding   *addition            // see adding.go
 	enlarged identity.Fingerprint // zero while the grid is shown; see control.go
+
+	broadcast     *broadcast // nil while the teacher's screen is not shown
+	lastBroadcast *broadcast // may still be winding down
+	broadcastID   uint32
 }
 
 // session is one connected student. Fields below mu belong to Server.mu.
@@ -97,6 +107,9 @@ type session struct {
 
 	controlID uint32
 	control   Control
+
+	pictures *stream.Latest[[]byte] // of the broadcast
+	showing  bool                   // the broadcast is on this screen
 }
 
 // Start opens the ports. Without an unlocked identity there is no Server, and
@@ -146,6 +159,7 @@ func portError(err error) error {
 // Close ends the lesson and drops every connection.
 func (s *Server) Close() {
 	s.StopLesson()
+	s.StopBroadcast()
 	s.CloseAdding()
 	s.cancel()
 	s.ln.Close()
@@ -189,6 +203,7 @@ func (s *Server) serve(ctx context.Context, c *transport.Conn, cs *tls.Connectio
 	defer s.unregister(sess)
 	s.cfg.Log.Info("öğrenci bağlandı", "cihaz", peer.Fingerprint.Short(), "adres", from)
 	go s.write(ctx, sess)
+	go s.writePictures(ctx, sess)
 	go func() {
 		c.KeepAlive(ctx)
 		sess.cancel()
@@ -214,6 +229,8 @@ func (s *Server) serve(ctx context.Context, c *transport.Conn, cs *tls.Connectio
 			s.onControlStarted(sess, m.ControlID)
 		case protocol.ControlStopped:
 			s.onControlStopped(sess, m)
+		case protocol.BroadcastShowing:
+			s.onShowing(sess, m)
 		default:
 			return
 		}
@@ -225,7 +242,8 @@ func (s *Server) register(ctx context.Context, peer identity.VerifiedPeer, c *tr
 	ctx, cancel := context.WithCancel(ctx)
 	stop := context.AfterFunc(s.ctx, cancel)
 	sess := &session{fp: peer.Fingerprint, conn: c, out: make(chan protocol.Message, 16), done: ctx.Done(), control: ControlOff,
-		cancel: func() { stop(); cancel() }}
+		pictures: stream.NewLatest[[]byte](),
+		cancel:   func() { stop(); cancel() }}
 
 	s.mu.Lock()
 	// Removing a device also takes mu, so it cannot slip in between.
@@ -243,6 +261,9 @@ func (s *Server) register(ctx context.Context, peer identity.VerifiedPeer, c *tr
 	if !s.lesson.IsZero() {
 		s.askWatch(sess)
 	}
+	if s.broadcast != nil {
+		s.queue(sess, protocol.BroadcastStart{BroadcastID: s.broadcast.id})
+	}
 	s.mu.Unlock()
 	s.cfg.OnChange()
 	return sess, ctx, true
@@ -259,7 +280,7 @@ func (s *Server) unregister(sess *session) {
 	s.cfg.OnChange()
 }
 
-// write is the only sender on a session, so one slow student holds up nobody.
+// write sends all messages of a session, so one slow student holds up nobody.
 func (s *Server) write(ctx context.Context, sess *session) {
 	for {
 		select {
@@ -346,7 +367,7 @@ func (s *Server) onFrame(sess *session, f *protocol.Frame) {
 	want := s.viewOf(sess)
 	// Frames of a stopped watch, or still at full size after shrinking, may be
 	// on their way.
-	if !sess.watching || f.WatchID != sess.watchID || f.Width > want.MaxWidth || f.Height > want.MaxHeight {
+	if !sess.watching || f.ID != sess.watchID || f.Width > want.MaxWidth || f.Height > want.MaxHeight {
 		s.mu.Unlock()
 		return
 	}
@@ -395,7 +416,7 @@ func (s *Server) StartLesson() error {
 	return nil
 }
 
-// StopLesson ends all watching.
+// StopLesson ends all watching and the broadcast.
 func (s *Server) StopLesson() {
 	s.mu.Lock()
 	defer s.cfg.OnChange()
@@ -404,6 +425,7 @@ func (s *Server) StopLesson() {
 		return
 	}
 	s.lesson = time.Time{}
+	s.stopBroadcast()
 	s.setEnlarged(identity.Fingerprint{})
 	for _, sess := range s.sessions {
 		if sess.asked {
@@ -445,7 +467,8 @@ type DeviceView struct {
 	Name     string `json:"name"`
 	Hostname string `json:"hostname"`
 	Status   Status `json:"status"`
-	Seq      uint32 `json:"seq"` // zero while there is no picture
+	Seq      uint32 `json:"seq"`     // zero while there is no picture
+	Showing  bool   `json:"showing"` // the broadcast is on this screen
 }
 
 // Devices returns the grid in its saved order.
@@ -459,6 +482,7 @@ func (s *Server) Devices() []DeviceView {
 			v.Status = StatusUpdate
 		}
 		if sess := s.sessions[d.Fingerprint]; sess != nil {
+			v.Showing = sess.showing
 			switch {
 			case sess.watching:
 				v.Status = StatusWatching

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -20,7 +21,7 @@ const (
 func (r Role) Valid() bool { return r == RoleStudent || r == RoleTeacher }
 
 // Version is the application version shown to the other side.
-var Version = "0.3.0"
+var Version = "0.4.0"
 
 type Options struct {
 	Role    Role
@@ -82,6 +83,9 @@ func Parse(args []string) (Options, error) {
 
 func readRole(path string) (Role, error) {
 	data, err := os.ReadFile(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return "", fmt.Errorf("Program bu bilgisayara henüz kurulmamış.\n\nsinif.exe doğrudan açılmaz. Aynı klasördeki Kur.cmd dosyasına çift tıklayıp öğretmen veya öğrenciyi seçin.\n\n(%w)", err)
+	}
 	if err != nil {
 		return "", fmt.Errorf("rol dosyası okunamadı, programı yeniden kurun: %w", err)
 	}
