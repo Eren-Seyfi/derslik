@@ -41,19 +41,20 @@ func SessionClient(id *Identity, teacher Fingerprint) (*tls.Config, error) {
 	return newConfig(id, func(fp Fingerprint) bool { return fp == teacher })
 }
 
-// WatchVerified returns a copy of cfg for a single connection, and a function
-// that tells whether the peer proved its identity on it. Until then an error,
-// even a TLS alert, may come from anybody on the network.
+// WatchVerified returns a copy of cfg for a single client connection, and a
+// function that tells whether the server proved its identity on it. Until then
+// an error, even a TLS alert, may come from anybody on the network.
+//
+// VerifyConnection would be too early: it sees the certificate, which anybody
+// can copy, before the signature made with its key. Go asks for the client
+// certificate only after checking the server's signature and Finished message.
 func WatchVerified(cfg *tls.Config) (*tls.Config, func() bool) {
 	var ok atomic.Bool
-	check := cfg.VerifyConnection
+	own := cfg.Certificates[0]
 	cfg = cfg.Clone()
-	cfg.VerifyConnection = func(cs tls.ConnectionState) error {
-		if err := check(cs); err != nil {
-			return err
-		}
+	cfg.GetClientCertificate = func(*tls.CertificateRequestInfo) (*tls.Certificate, error) {
 		ok.Store(true)
-		return nil
+		return &own, nil
 	}
 	return cfg, ok.Load
 }

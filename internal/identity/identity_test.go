@@ -211,3 +211,29 @@ func TestVault(t *testing.T) {
 		t.Fatal("absurd memory setting accepted")
 	}
 }
+
+// Certificates are public. Only the signature made with the private key shows
+// that the teacher itself is talking.
+func TestCopiedCertificateProvesNothing(t *testing.T) {
+	teacher, student, thief := newID(t), newID(t), newID(t)
+	run := func(server *Identity, paired bool) (verified bool, err error) {
+		scfg, err := SessionServer(server, func(Fingerprint) bool { return paired })
+		must(t, scfg, err)
+		ccfg, err := SessionClient(student, teacher.Fingerprint())
+		ccfg, proven := WatchVerified(must(t, ccfg, err))
+		_, _, _, err = handshake(t, scfg, ccfg)
+		return proven(), err
+	}
+	copied := &Identity{cert: teacher.cert, fp: teacher.fp}
+	copied.cert.PrivateKey = thief.cert.PrivateKey
+
+	if ok, err := run(copied, true); ok || err == nil {
+		t.Fatalf("copied certificate: verified %v, %v", ok, err)
+	}
+	if ok, err := run(teacher, false); !ok || err == nil {
+		t.Fatalf("real refusal: verified %v, %v", ok, err)
+	}
+	if ok, err := run(teacher, true); !ok || err != nil {
+		t.Fatalf("paired: verified %v, %v", ok, err)
+	}
+}
