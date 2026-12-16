@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"unicode/utf8"
 
-	"golang.org/x/crypto/argon2"
 	"golang.org/x/crypto/chacha20poly1305"
 
 	"derslik/internal/config"
@@ -55,10 +54,6 @@ func (f vaultFile) aad() []byte {
 	return b
 }
 
-func (f vaultFile) derive(password string) []byte {
-	return argon2.IDKey([]byte(password), f.KDF.Salt, f.KDF.Time, f.KDF.MemoryKB, f.KDF.Threads, chacha20poly1305.KeySize)
-}
-
 // SaveVault encrypts the teacher identity with a password.
 func SaveVault(path string, id *Identity, password string) error {
 	if utf8.RuneCountInString(password) < MinPassword {
@@ -67,7 +62,7 @@ func SaveVault(path string, id *Identity, password string) error {
 	f := vaultFile{Certificate: id.cert.Certificate[0], KDF: defaultKDF}
 	f.KDF.Salt = randomBytes(16)
 	f.Nonce = randomBytes(chacha20poly1305.NonceSizeX)
-	aead, err := chacha20poly1305.NewX(f.derive(password))
+	aead, err := chacha20poly1305.NewX(f.KDF.derive(password))
 	if err != nil {
 		return err
 	}
@@ -84,7 +79,7 @@ func OpenVault(path, password string) (*Identity, error) {
 	if !f.KDF.valid() || len(f.Nonce) != chacha20poly1305.NonceSizeX {
 		return nil, errors.New("öğretmen kimlik dosyası bozuk")
 	}
-	aead, err := chacha20poly1305.NewX(f.derive(password))
+	aead, err := chacha20poly1305.NewX(f.KDF.derive(password))
 	if err != nil {
 		return nil, err
 	}

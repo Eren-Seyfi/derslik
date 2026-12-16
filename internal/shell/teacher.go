@@ -3,6 +3,7 @@ package shell
 import (
 	"io/fs"
 	"path/filepath"
+	"strings"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 
@@ -24,6 +25,21 @@ const (
 	eventFrame = "teacher:frame"
 )
 
+func pickBackup(app *application.App, window application.Window, save bool, name string) (string, error) {
+	const kind, pattern = "Sınıf yedeği", "*.sinifyedek"
+	var path string
+	var err error
+	if save {
+		path, err = app.Dialog.SaveFile().SetFilename(name).AddFilter(kind, pattern).AttachToWindow(window).PromptForSingleSelection()
+	} else {
+		path, err = app.Dialog.OpenFile().SetTitle("Yedek dosyasını seçin").AddFilter(kind, pattern).AttachToWindow(window).PromptForSingleSelection()
+	}
+	if err != nil && strings.Contains(err.Error(), "cancelled") { // Wails keeps this error to itself
+		return "", nil
+	}
+	return path, err
+}
+
 func runTeacher(assets fs.FS, icon []byte, opts config.Options) error {
 	log := openLog(filepath.Join(opts.TeacherDir(), "logs", "app.log"))
 	var app *application.App
@@ -40,6 +56,7 @@ func runTeacher(assets fs.FS, icon []byte, opts config.Options) error {
 		// The class must not see the grid with everybody's screens in it.
 		OnBroadcast: func(on bool) { window.SetContentProtection(on) },
 		Covered:     func() bool { return !window.IsVisible() || hiddenFromCapture(window.NativeWindow()) },
+		PickFile:    func(save bool, name string) (string, error) { return pickBackup(app, window, save, name) },
 	})
 	if err != nil {
 		return err

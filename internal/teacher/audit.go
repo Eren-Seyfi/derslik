@@ -34,6 +34,8 @@ const (
 	EventBroadcastStopped = "broadcast_stopped"
 	EventPaired           = "paired"
 	EventRemoved          = "removed"
+	EventBackupSaved      = "backup_saved"
+	EventBackupRestored   = "backup_restored"
 )
 
 type audit struct {

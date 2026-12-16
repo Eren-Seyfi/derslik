@@ -6,6 +6,7 @@
   let pair = $state.raw<PairState>();
   let address = $state("");
   let error = $state("");
+  let creating = $state(false);
 
   const remaining = $derived.by(() => {
     const s = pair?.secondsLeft ?? 0;
@@ -18,6 +19,18 @@
 
   async function act(command: () => Promise<void>) {
     await command();
+    await refresh();
+  }
+
+  async function createIdentity() {
+    creating = true;
+    error = "";
+    try {
+      await PairMode.CreateIdentity();
+    } catch (e) {
+      error = messageOf(e);
+    }
+    creating = false;
     await refresh();
   }
 
@@ -47,9 +60,16 @@
   {:else if pair?.problem}
     <h1>Eşleştirme yapılamıyor</h1>
     <p class="error">{pair.problem}</p>
+  {:else if pair?.noIdentity}
+    <h1>Bu bilgisayarın kimliği henüz yok</h1>
+    <p>Her bilgisayarın kendine ait bir kimliği olur. Öğretmen bu bilgisayarı onunla tanır.</p>
+    <div class="answer">
+      <button class="primary" onclick={createIdentity} disabled={creating}>{creating ? "Windows izni bekleniyor…" : "Kimliği oluştur"}</button>
+    </div>
+    <p class="error" role="alert">{error}</p>
   {:else if pair?.saving}
     <h1>Yönetici izni bekleniyor</h1>
-    <p class="done">Windows bu değişiklik için izin istiyor. Açılan pencerede <strong>Evet</strong> deyin.</p>
+    <p class="done">Windows bu değişiklik için izin istiyor. Önce <strong>Evet</strong> deyin, sonra açılan soruda öğretmenin adını denetleyip onaylayın.</p>
     <p class="soft">Pencereyi görmüyorsanız görev çubuğunda yanıp sönen simgeye tıklayın.</p>
   {:else if pair?.request}
     <h1>{pair.request} bağlanmak istiyor</h1>

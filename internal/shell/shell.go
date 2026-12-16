@@ -4,6 +4,7 @@ package shell
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"io"
 	"io/fs"
@@ -97,9 +98,14 @@ func studentLog(opts config.Options) *slog.Logger {
 	return openLog(filepath.Join(dir, "Sinif", "student.log"))
 }
 
+// ErrDeclined means the person at the screen said no; they need no message.
+var ErrDeclined = errors.New("vazgeçildi")
+
 // Fatal shows an error that happened before there was a window.
 func Fatal(err error) {
 	fmt.Fprintln(os.Stderr, err)
-	messageBox(err.Error())
+	if !errors.Is(err, ErrDeclined) {
+		messageBox(err.Error())
+	}
 	os.Exit(1)
 }

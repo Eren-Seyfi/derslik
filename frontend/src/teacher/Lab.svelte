@@ -2,6 +2,7 @@
   import { onMount } from "svelte";
   import { Service, type DeviceView } from "../../bindings/derslik/internal/teacher";
   import AddDevice from "./AddDevice.svelte";
+  import Backup from "./Backup.svelte";
   import type { Classroom } from "./classroom.svelte";
   import DeviceTile from "./DeviceTile.svelte";
   import RemoveDevice from "./RemoveDevice.svelte";
@@ -14,6 +15,7 @@
   } = $props();
 
   let adding = $state(false);
+  let backingUp = $state(false);
   let removing = $state.raw<DeviceView>();
   let busy = $state(false);
   let now = $state(Date.now());
@@ -96,6 +98,7 @@
         {lesson ? "Bağlı ekranlar izleniyor." : "Ekranlar izlenmiyor."}
       </p>
     </div>
+    <button class="quiet" onclick={() => (backingUp = true)} disabled={devices.length === 0}>Yedek al</button>
     <button class="quiet" onclick={() => (adding = true)}>Ağdaki cihazları tara</button>
     {#if !broadcasting}
       <button class="quiet" onclick={() => room.run(() => Service.StartBroadcast())} disabled={devices.length === 0}>Ekranımı yayınla</button>
@@ -146,7 +149,10 @@
 </div>
 
 {#if adding}
-  <AddDevice onclose={() => (adding = false)} />
+  <AddDevice fingerprint={room.state?.fingerprint ?? ""} onclose={() => (adding = false)} />
+{/if}
+{#if backingUp}
+  <Backup onclose={() => (backingUp = false)} />
 {/if}
 {#if removing}
   <RemoveDevice name={removing.name} onclose={() => (removing = undefined)} onconfirm={remove} />

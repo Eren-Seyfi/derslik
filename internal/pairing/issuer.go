@@ -59,6 +59,13 @@ func (i *Issuer) Current() (Code, time.Time) {
 	return i.code, i.expires
 }
 
+// Renew retires the code. Attempts that still use it fail.
+func (i *Issuer) Renew() {
+	i.mu.Lock()
+	defer i.mu.Unlock()
+	i.rotate()
+}
+
 // Failures returns the failed attempts in a row.
 func (i *Issuer) Failures() int {
 	i.mu.Lock()

@@ -66,6 +66,9 @@ type ServerConfig struct {
 	// Covered reports whether the teacher's window is really kept out of
 	// captures. Without it no picture of the broadcast leaves.
 	Covered func() bool
+
+	// PickFile asks for the backup file to write or read; "" means none.
+	PickFile func(save bool, name string) (string, error)
 }
 
 // Server exists only while the teacher is logged in.

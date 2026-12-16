@@ -12,9 +12,11 @@ import (
 
 const (
 	stepTimeout = 5 * time.Second
-	// saveTimeout covers the administrator prompt on the student computer,
-	// which Windows itself gives up after two minutes.
-	saveTimeout = 150 * time.Second
+	// SaveLimit is how long the student may take to store the teacher. It covers
+	// the administrator prompt, which Windows itself gives up after two
+	// minutes, and the question after it.
+	SaveLimit   = 200 * time.Second
+	saveTimeout = SaveLimit + 10*time.Second
 	// chooseTimeout is how long a student waits while the teacher picks one of
 	// several computers with the same prefix.
 	chooseTimeout = 3 * time.Minute

@@ -73,6 +73,8 @@ type lab struct {
 	svc     *teacher.Service
 	net     student.Network
 	session int
+	udp     int
+	file    string // what PickFile returns
 	frames  atomic.Int64
 	hostile []netip.Addr
 	screen  *desk
@@ -80,25 +82,34 @@ type lab struct {
 }
 
 func newLab(t *testing.T) *lab {
-	l := &lab{T: t, dir: t.TempDir(), session: freePort(t), screen: &desk{}}
-	udp := freePort(t)
-	l.net = student.Network{Policy: policy, Seeker: discovery.Seeker{Port: uint16(udp), Policy: policy,
+	l := &lab{T: t, dir: t.TempDir(), session: freePort(t), udp: freePort(t), screen: &desk{}}
+	l.net = student.Network{Policy: policy, Seeker: discovery.Seeker{Port: uint16(l.udp), Policy: policy,
 		Targets: func() []netip.Addr { return []netip.Addr{netip.MustParseAddr("127.0.0.1")} }}}
-	var err error
-	l.svc, err = teacher.NewService(teacher.ServerConfig{Dir: l.dir, Hostname: "OGRETMEN", Host: "127.0.0.1",
-		Ports: teacher.Ports{UDP: udp, Session: l.session}, Policy: policy, Log: slog.New(slog.DiscardHandler),
-		OnChange: func() {}, OnFrame: func(string, uint32) { l.frames.Add(1) },
-		Screen: l.screen, OnBroadcast: func(on bool) { l.screen.covered.Store(on); l.onAir.Add(1) },
-		Covered: func() bool { return l.screen.covered.Load() && !l.screen.exposed.Load() }})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(l.svc.Close)
+	l.open()
 	if st := l.svc.State(); st.Phase != teacher.PhaseSetup {
 		t.Fatalf("first phase %s", st.Phase)
 	}
 	l.ok(l.svc.SetPassword(password))
 	return l
+}
+
+// reopen starts the teacher program on the same network with other files.
+func (l *lab) reopen(dir string) *lab {
+	n := &lab{T: l.T, dir: dir, session: l.session, udp: l.udp, net: l.net, screen: &desk{}}
+	n.open()
+	return n
+}
+
+func (l *lab) open() {
+	var err error
+	l.svc, err = teacher.NewService(teacher.ServerConfig{Dir: l.dir, Hostname: "OGRETMEN", Host: "127.0.0.1",
+		Ports: teacher.Ports{UDP: l.udp, Session: l.session}, Policy: policy, Log: slog.New(slog.DiscardHandler),
+		OnChange: func() {}, OnFrame: func(string, uint32) { l.frames.Add(1) },
+		Screen: l.screen, OnBroadcast: func(on bool) { l.screen.covered.Store(on); l.onAir.Add(1) },
+		Covered:  func() bool { return l.screen.covered.Load() && !l.screen.exposed.Load() },
+		PickFile: func(bool, string) (string, error) { return l.file, nil }})
+	l.ok(err)
+	l.Cleanup(l.svc.Close)
 }
 
 func (l *lab) ok(err error) {

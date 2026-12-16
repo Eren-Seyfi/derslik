@@ -21,12 +21,16 @@ const (
 func (r Role) Valid() bool { return r == RoleStudent || r == RoleTeacher }
 
 // Version is the application version shown to the other side.
-var Version = "0.4.0"
+var Version = "0.5.0"
 
 type Options struct {
 	Role    Role
 	DataDir string
 	Pair    bool // open the pairing window
+
+	// Background is how the scheduled task starts the student: without any
+	// window, and without disturbing a copy that already runs.
+	Background bool
 
 	// The two steps that need administrator rights. They open no window.
 	Prepare     bool   // create the student identity; run by setup
@@ -46,6 +50,8 @@ func Parse(args []string) (Options, error) {
 		switch name {
 		case "pair":
 			o.Pair = true
+		case "background":
+			o.Background = true
 		case "prepare":
 			o.Prepare = true
 		case "save-pairing":
@@ -92,7 +98,7 @@ func Parse(args []string) (Options, error) {
 func readRole(path string) (Role, error) {
 	data, err := os.ReadFile(path)
 	if errors.Is(err, fs.ErrNotExist) {
-		return "", fmt.Errorf("Program bu bilgisayara henüz kurulmamış.\n\nsinif.exe doğrudan açılmaz. Aynı klasördeki Kur.cmd dosyasına çift tıklayıp öğretmen veya öğrenciyi seçin.\n\n(%w)", err)
+		return "", fmt.Errorf("Program bu bilgisayara henüz kurulmamış.\n\nsinif.exe doğrudan açılmaz. SinifKurulum.exe dosyasını çalıştırıp öğretmen veya öğrenciyi seçin.\n\n(%w)", err)
 	}
 	if err != nil {
 		return "", fmt.Errorf("rol dosyası okunamadı, programı yeniden kurun: %w", err)

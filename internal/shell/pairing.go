@@ -11,6 +11,7 @@ import (
 
 	"derslik/internal/config"
 	"derslik/internal/netguard"
+	"derslik/internal/pairing"
 	"derslik/internal/protocol"
 	"derslik/internal/student"
 )
@@ -62,7 +63,7 @@ func createIdentity(store student.Store) error {
 // prepareStudent is `--prepare`, run by setup.
 func prepareStudent(opts config.Options) error {
 	if !elevated() {
-		return errors.New("Bu adım yönetici izni gerektirir. Kur.cmd dosyasını çalıştırın.")
+		return errors.New("Bu adım yönetici izni gerektirir. SinifKurulum.exe dosyasını çalıştırın.")
 	}
 	return createIdentity(student.Store{Dir: opts.StudentDir()})
 }
@@ -81,16 +82,17 @@ func savePairing(store student.Store) func(student.Record) error {
 		if err := runElevated("--save-pairing=" + base64.RawURLEncoding.EncodeToString(data)); err != nil {
 			return err
 		}
-		for end := time.Now().Add(20 * time.Second); time.Now().Before(end); time.Sleep(200 * time.Millisecond) {
-			if now, err := store.Pairing(); err == nil && now != nil && now.Teacher == r.Teacher && now.PairedAt.Equal(r.PairedAt) {
-				return nil
-			}
+		now, err := store.Pairing()
+		if err != nil || now == nil || now.Teacher != r.Teacher || !now.PairedAt.Equal(r.PairedAt) {
+			return errors.New("eşleşme kaydı yazılmadı")
 		}
-		return errors.New("eşleşme kaydı yazılmadı")
+		return nil
 	}
 }
 
-// saveRequested is `--save-pairing`, the other end of savePairing.
+// saveRequested is `--save-pairing`, the other end of savePairing. The request
+// comes from a program without rights, and the Windows prompt does not say what
+// is in it. So this side asks, in a window the other cannot reach.
 func saveRequested(opts config.Options) error {
 	if !elevated() {
 		return errors.New("Eşleşmeyi kaydetmek yönetici izni gerektirir.")
@@ -103,7 +105,23 @@ func saveRequested(opts config.Options) error {
 	if err := store.Prepare(); err != nil {
 		return err
 	}
+	old, _ := store.Pairing()
+	if !confirm(saveQuestion(rec, old)) {
+		return ErrDeclined
+	}
+	if time.Since(rec.PairedAt) > pairing.SaveLimit { // the teacher has given up
+		return errors.New("Süre doldu. Eşleştirmeyi baştan başlatın.")
+	}
 	return store.SavePairing(rec)
+}
+
+func saveQuestion(rec student.Record, old *student.Record) string {
+	q := "Bu bilgisayar şu öğretmene bağlanacak:\n\n" + rec.TeacherName + "\nParmak izi: " + rec.Teacher.Display() +
+		"\n\nÖğretmen bu ekranı izleyebilecek ve kontrol edebilecek. Parmak izi, öğretmen bilgisayarındaki “Ağdaki cihazlar” penceresinde yazanla aynı olmalı."
+	if old != nil && old.Teacher != rec.Teacher {
+		q += "\n\nŞu anki öğretmen değişecek: " + old.TeacherName
+	}
+	return q + "\n\nOnaylıyor musunuz?"
 }
 
 func parseRecord(arg string) (student.Record, error) {

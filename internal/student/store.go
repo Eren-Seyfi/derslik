@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"derslik/internal/acl"
 	"derslik/internal/config"
 	"derslik/internal/identity"
 )
@@ -30,7 +31,7 @@ func (s Store) pairingPath() string  { return filepath.Join(s.Dir, "pairing.json
 
 // Prepare creates the directory and repairs its permissions. Needs administrator rights.
 func (s Store) Prepare() error {
-	return secureDir(s.Dir, s.identityPath(), s.pairingPath())
+	return acl.Dir(s.Dir, s.identityPath(), s.pairingPath())
 }
 
 // CreateIdentity loads the identity, making one if there is none. Needs
@@ -40,7 +41,7 @@ func (s Store) CreateIdentity() (*identity.Identity, error) {
 	if err != nil {
 		return nil, err
 	}
-	return id, secureFile(s.identityPath())
+	return id, acl.File(s.identityPath())
 }
 
 func (s Store) Identity() (*identity.Identity, error) { return identity.LoadMachine(s.identityPath()) }
@@ -65,7 +66,7 @@ func (s Store) SavePairing(r Record) error {
 	if err := config.WriteJSON(s.pairingPath(), r); err != nil {
 		return err
 	}
-	return secureFile(s.pairingPath())
+	return acl.File(s.pairingPath())
 }
 
 // stamp changes whenever the pairing file is replaced.

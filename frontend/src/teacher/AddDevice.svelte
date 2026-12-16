@@ -4,7 +4,7 @@
   import Dialog from "../shared/Dialog.svelte";
   import { messageOf } from "../shared/errors";
 
-  let { onclose }: { onclose: () => void } = $props();
+  let { fingerprint, onclose }: { fingerprint: string; onclose: () => void } = $props();
 
   let code = $state("");
   let busy = $state(false);
@@ -136,7 +136,7 @@
     {:else if added.length > 0}
       <p>Bekleyen başka bilgisayar yok.</p>
     {:else if !scanning}
-      <p>Bekleyen bilgisayar bulunamadı. Öğrenci bilgisayarında “Sinif” simgesine çift tıklayın ve iki bilgisayarın aynı ağda olduğunu denetleyin.</p>
+      <p>Bekleyen bilgisayar bulunamadı. Öğrenci bilgisayarında Başlat menüsünden “Öğretmenle eşleştir”i açın ve iki bilgisayarın aynı ağda olduğunu denetleyin.</p>
     {/if}
     <button onclick={scan} disabled={scanning}>{scanning ? "Ağ taranıyor…" : "Yeniden tara"}</button>
   </section>
@@ -165,6 +165,7 @@
   {#if added.length > 0}
     <p class="soft">Bu oturumda eklenenler ({added.length}): {added.join(", ")}</p>
   {/if}
+  <p class="soft">Öğrenci bilgisayarında sorulursa bu bilgisayarın parmak izi: <span class="print">{fingerprint}</span></p>
   <div class="end"><button onclick={onclose}>Bitti</button></div>
 </Dialog>
 
@@ -183,5 +184,6 @@
   #add-status { min-height: 3rem; }
   ul { margin: 0.5rem 0; padding: 0; list-style: none; display: grid; gap: 0.4rem; }
   form + p + ul button { width: 100%; text-align: left; }
+  .print { white-space: nowrap; font-variant-numeric: tabular-nums; user-select: text; }
   .end { display: flex; justify-content: flex-end; margin-top: 1rem; }
 </style>

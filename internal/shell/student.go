@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io/fs"
+	"slices"
 	"sync"
 	"time"
 
@@ -37,22 +38,28 @@ func runStudent(assets fs.FS, icon, trayIcon []byte, opts config.Options) error 
 			return err
 		}
 	}
-	var pairing *pairWindow
-	pair := student.NewPairMode(store, hostname(), student.DefaultNetwork(), log, savePairing(store), func() { pairing.show() })
+	var window *pairWindow
+	pair := student.NewPairMode(store, hostname(), student.DefaultNetwork(), log, savePairing(store), func() { window.show() })
+	pair.Prepare = func() error { return runElevated("--prepare") }
 	o.Services = []application.Service{application.NewService(page), application.NewService(cast), application.NewService(pair)}
-	// Starting the program again is how to get its window back.
-	o.SingleInstance.OnSecondInstanceLaunch = func(application.SecondInstanceData) { pairing.show() }
+	// Starting the program again is how to get its window back. The scheduled
+	// task does so as well, but only to bring back a program that was closed.
+	o.SingleInstance.OnSecondInstanceLaunch = func(d application.SecondInstanceData) {
+		if !slices.Contains(d.Args, "--background") {
+			window.show()
+		}
+	}
 	o.Windows.DisableQuitOnLastWindowClosed = true
 	o.Linux.DisableQuitOnLastWindowClosed = true
 	app := application.New(o)
 
 	rec, _ := store.Pairing()
-	pairing = newPairWindow(app, pair, opts.Pair || rec == nil)
+	window = newPairWindow(app, pair, opts.Pair || (rec == nil && !opts.Background))
 
 	// There is no "quit" in the menu.
 	menu := app.NewMenu()
 	status := menu.Add(trayText[student.StatusSearching]).SetEnabled(false)
-	menu.Add("Öğretmenle eşleştir").OnClick(func(*application.Context) { pairing.show() })
+	menu.Add("Öğretmenle eşleştir").OnClick(func(*application.Context) { window.show() })
 	tray := app.SystemTray.New().SetIcon(trayIcon).SetMenu(menu)
 	tray.SetTooltip("Sınıf")
 

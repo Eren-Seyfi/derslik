@@ -24,7 +24,13 @@ type Fingerprint [sha256.Size]byte
 
 func (f Fingerprint) String() string { return hex.EncodeToString(f[:]) }
 func (f Fingerprint) Short() string  { return f.String()[:12] }
-func (f Fingerprint) IsZero() bool   { return f == Fingerprint{} }
+
+// Display is for people who compare two screens.
+func (f Fingerprint) Display() string {
+	s := f.String()
+	return s[:4] + " " + s[4:8] + " " + s[8:12] + " " + s[12:16]
+}
+func (f Fingerprint) IsZero() bool { return f == Fingerprint{} }
 
 func (f Fingerprint) MarshalText() ([]byte, error) { return []byte(f.String()), nil }
 func (f *Fingerprint) UnmarshalText(b []byte) error {

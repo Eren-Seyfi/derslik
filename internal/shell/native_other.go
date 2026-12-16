@@ -4,7 +4,8 @@ package shell
 
 import "unsafe"
 
-func messageBox(string) {}
+func messageBox(string)   {}
+func confirm(string) bool { return true }
 
 // Only Windows separates administrators from the same user without their rights.
 func elevated() bool              { return true }

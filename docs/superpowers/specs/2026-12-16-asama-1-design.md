@@ -145,7 +145,7 @@ Kapalı derlemede bu parametreler sessizce yok sayılmaz, hata verir. Linux'ta W
 ## 5. Kimlik ve TLS
 
 - Anahtar Ed25519, sertifika self-signed. Parmak izi, sertifikanın DER halinin SHA-256 özetidir. (karar)
-- Öğrenci kimliği ilk `--pair` açılışında, öğretmen kimliği ilk açılışta üretilir. Kurulumda üretilmediği için eşleştirme öncesi alınan disk imajı kimliği çoğaltmaz.
+- Öğrenci kimliği ilk `--pair` açılışında, öğretmen kimliği ilk açılışta üretilir. Kurulumda üretilmediği için eşleştirme öncesi alınan disk imajı kimliği çoğaltmaz. (Aşama 5'te değişti: normal kurulum kimliği üretir, `/IMAGE` üretmez.)
 - Yalnızca TLS 1.3. Oturum sürdürme (session ticket) kapalı.
 - Sertifika tarihi denetlenmez: güven parmak izinden gelir ve laboratuvar bilgisayarlarında saat yanlış olabilir. (karar)
 

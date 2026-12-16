@@ -6,3 +6,6 @@
 *.syso
 *.log
 /frontend/bindings/
+/build/webview2/
+/cmd/setup/payload/*
+!/cmd/setup/payload/.gitkeep

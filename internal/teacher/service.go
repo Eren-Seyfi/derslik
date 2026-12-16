@@ -26,6 +26,7 @@ const (
 // State is everything the window needs; it is fetched again after each change.
 type State struct {
 	Phase         Phase        `json:"phase"`
+	Fingerprint   string       `json:"fingerprint"` // of this computer, for people to compare
 	Devices       []DeviceView `json:"devices"`
 	Lesson        bool         `json:"lesson"`
 	LessonSeconds int          `json:"lessonSeconds"`
@@ -42,6 +43,7 @@ type Service struct {
 	login    sync.Mutex // one password attempt at a time
 	failures int
 	retryAt  time.Time
+	backup   string // file chosen for RestoreBackup
 
 	mu     sync.Mutex
 	server *Server
@@ -75,7 +77,7 @@ func (s *Service) State() State {
 		}
 		return State{Phase: phase, Devices: []DeviceView{}, Control: ControlOff, Broadcast: BroadcastOff}
 	}
-	st := State{Phase: PhaseOpen, Devices: srv.Devices(), Broadcast: srv.Broadcast()}
+	st := State{Phase: PhaseOpen, Fingerprint: srv.id.Fingerprint().Display(), Devices: srv.Devices(), Broadcast: srv.Broadcast()}
 	st.Enlarged, st.Control = srv.Enlarged()
 	if start, ok := srv.Lesson(); ok {
 		st.Lesson, st.LessonSeconds = true, int(time.Since(start).Seconds())
@@ -97,14 +99,11 @@ func (s *Service) SetPassword(password string) error {
 	// Devices of a lost identity would never connect again; keep the old list
 	// aside instead of showing it.
 	devices := filepath.Join(s.cfg.Dir, "devices.json")
-	if err := os.Rename(devices, devices+".old"); err != nil && !errors.Is(err, fs.ErrNotExist) {
+	if err := keepOld(devices); err != nil {
 		return err
 	}
 	if err := identity.SaveVault(s.identityPath(), id, password); err != nil {
-		if errors.Is(err, identity.ErrWeakPassword) {
-			return fmt.Errorf("Parola en az %d karakter olmalı.", identity.MinPassword)
-		}
-		return err
+		return weak(err)
 	}
 	return s.start(id)
 }
@@ -116,20 +115,29 @@ func (s *Service) Unlock(password string) error {
 	if _, err := s.open(); err == nil {
 		return nil
 	}
+	id, err := s.check(password)
+	if err != nil {
+		return err
+	}
+	return s.start(id)
+}
+
+// check opens the identity with the teacher password. The caller holds login.
+func (s *Service) check(password string) (*identity.Identity, error) {
 	if wait := s.retryAt.Sub(s.now()); wait > 0 {
-		return fmt.Errorf("Çok fazla hatalı deneme. %d saniye sonra yeniden deneyin.", int((wait+time.Second-1)/time.Second))
+		return nil, fmt.Errorf("Çok fazla hatalı deneme. %d saniye sonra yeniden deneyin.", int((wait+time.Second-1)/time.Second))
 	}
 	id, err := identity.OpenVault(s.identityPath(), password)
 	if errors.Is(err, identity.ErrWrongPassword) {
 		s.failures++
 		s.retryAt = s.now().Add(backoff.Delay(s.failures))
-		return errors.New("Parola yanlış.")
+		return nil, errors.New("Parola yanlış.")
 	}
 	if err != nil {
-		return fmt.Errorf("Öğretmen kimliği açılamadı. (%w)", err)
+		return nil, fmt.Errorf("Öğretmen kimliği açılamadı. (%w)", err)
 	}
 	s.failures = 0
-	return s.start(id)
+	return id, nil
 }
 
 func (s *Service) start(id *identity.Identity) error {

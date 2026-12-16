@@ -149,3 +149,52 @@ func TestForgedCalls(t *testing.T) {
 		}
 	}
 }
+
+// Closing the window takes the consent back, even in the middle of an attempt.
+func TestClosingWindowRevokesConsent(t *testing.T) {
+	l := newLab(t)
+	a := l.pupil("PC-A")
+	pm := l.pairMode(a, func() {})
+	go pm.Run(t.Context())
+	l.ok(l.svc.OpenAdding())
+	pm.ShowCode()
+	code := pm.State().Code
+	pm.SetOpen(false)
+	if pm.State().Code != "" {
+		t.Fatal("code still shown")
+	}
+	if r, err := l.svc.AddDevice(code); err == nil && r.Added != "" {
+		t.Fatal("paired with the window closed")
+	}
+	pm.SetOpen(true)
+	pm.ShowCode()
+	if pm.State().Code == code {
+		t.Fatal("old code is back")
+	}
+	if rec, _ := a.store.Pairing(); rec != nil {
+		t.Fatal("teacher stored")
+	}
+}
+
+// Made-up requests with ever new ids must not keep bringing the window up.
+func TestRequestsCannotNag(t *testing.T) {
+	l := newLab(t)
+	a := l.pupil("PC-A")
+	var asked atomic.Int64
+	pm := l.pairMode(a, func() { asked.Add(1) })
+	pm.SetOpen(false)
+	go pm.Run(t.Context())
+	l.ok(l.svc.OpenAdding())
+	eventually(t, "listed", func() bool { return l.nearby("PC-A").ID != "" })
+	l.ok(l.svc.Connect(l.nearby("PC-A").ID))
+	eventually(t, "question", func() bool { return pm.State().Request != "" })
+	pm.SetOpen(true)
+	pm.SetOpen(false) // closed without an answer
+	for range 3 {
+		l.ok(l.svc.Connect(l.nearby("PC-A").ID)) // a new id each time
+		time.Sleep(1200 * time.Millisecond)
+	}
+	if asked.Load() != 1 || pm.State().Request != "" {
+		t.Fatalf("came up %d times", asked.Load())
+	}
+}
