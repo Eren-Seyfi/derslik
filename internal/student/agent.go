@@ -37,6 +37,11 @@ var (
 	errNotFound = errors.New("öğretmen bulunamadı")
 )
 
+const (
+	searchTime    = 5 * time.Second // one round of broadcasts
+	candidateTime = 3 * time.Second // for one answer to prove itself
+)
+
 // Agent keeps the student connected to its teacher.
 type Agent struct {
 	Store     Store
@@ -137,50 +142,68 @@ func (a *Agent) logError(msg string, err error) {
 }
 
 // connect finds and dials the teacher. Everybody may answer a broadcast, so
-// each answer is tried until one proves to be our teacher.
+// the answers are tried side by side until one proves to be our teacher.
 func (a *Agent) connect(ctx context.Context, id *identity.Identity, rec *Record) (*transport.Conn, error) {
 	cfg, err := identity.SessionClient(id, rec.Teacher)
 	if err != nil {
 		return nil, err
 	}
-	dial := func(addr netip.AddrPort) (*transport.Conn, error) {
+	dial := func(ctx context.Context, addr netip.AddrPort) (*transport.Conn, error) {
+		cfg, verified := identity.WatchVerified(cfg)
 		c, _, err := transport.Dial(ctx, addr, cfg, a.Policy, protocol.FromTeacher)
-		if err != nil && strings.Contains(err.Error(), "remote error: tls:") {
-			// The teacher proved its identity and then refused ours.
-			return nil, errRejected
+		if err != nil && verified() && strings.Contains(err.Error(), "remote error: tls:") {
+			return nil, errRejected // our teacher refused our certificate
 		}
 		return c, err
 	}
 	if rec.Address.IsValid() {
-		return dial(netip.AddrPortFrom(rec.Address, netguard.SessionPort))
+		return dial(ctx, netip.AddrPortFrom(rec.Address, netguard.SessionPort))
 	}
 
-	sctx, stop := context.WithTimeout(ctx, 5*time.Second)
+	sctx, stop := context.WithTimeout(ctx, searchTime)
 	defer stop()
-	answers := make(chan netip.AddrPort, 8)
+	answers := make(chan netip.AddrPort)
 	go a.Seeker.Seek(sctx, discovery.Query{Teacher: rec.Teacher}, time.Second, func(addr netip.AddrPort) {
 		select {
 		case answers <- addr:
-		default:
+		case <-sctx.Done():
 		}
 	})
+	type result struct {
+		addr netip.AddrPort
+		conn *transport.Conn
+		err  error
+	}
+	results := make(chan result)
 	last := errNotFound
-	tried := map[netip.AddrPort]bool{}
+	var calls dialSet
 	for {
 		select {
 		case <-sctx.Done():
 			return nil, last
 		case addr := <-answers:
-			if tried[addr] {
-				continue
+			if !calls.add(addr) {
+				continue // a later broadcast brings it back
 			}
-			tried[addr] = true
-			c, err := dial(addr)
-			if err == nil || errors.Is(err, errRejected) {
-				return c, err
+			go func() {
+				dctx, cancel := context.WithTimeout(sctx, candidateTime)
+				defer cancel()
+				c, err := dial(dctx, addr)
+				select {
+				case results <- result{addr, c, err}:
+				case <-sctx.Done(): // another one was our teacher
+					if c != nil {
+						c.CloseNow()
+					}
+				}
+			}()
+		case r := <-results:
+			calls.remove(r.addr)
+			if r.err == nil || errors.Is(r.err, errRejected) {
+				return r.conn, r.err
 			}
-			a.Log.Info("bağlanılamadı", "adres", addr, "hata", err)
-			last = err
+			a.Log.Info("bağlanılamadı", "adres", r.addr, "hata", r.err)
+			last = r.err
 		}
 	}
 }

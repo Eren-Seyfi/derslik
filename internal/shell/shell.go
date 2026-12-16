@@ -63,18 +63,22 @@ func passThrough(next http.Handler) http.Handler { return next }
 // openLog appends to a file that starts over once it gets large. Codes, keys
 // and pictures are never logged.
 func openLog(path string) *slog.Logger {
-	var out io.Writer = os.Stderr
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err == nil {
 		flags := os.O_CREATE | os.O_WRONLY | os.O_APPEND
 		if fi, err := os.Stat(path); err == nil && fi.Size() > 5<<20 {
 			flags |= os.O_TRUNC
 		}
 		if f, err := os.OpenFile(path, flags, 0o600); err == nil {
-			out = f
-			if config.DevBuild {
-				out = io.MultiWriter(f, os.Stderr)
-			}
+			return newLog(f)
 		}
+	}
+	return newLog(os.Stderr)
+}
+
+func newLog(f *os.File) *slog.Logger {
+	var out io.Writer = f
+	if config.DevBuild && f != os.Stderr {
+		out = io.MultiWriter(f, os.Stderr)
 	}
 	return slog.New(slog.NewTextHandler(out, nil))
 }

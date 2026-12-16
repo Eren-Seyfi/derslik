@@ -5,6 +5,7 @@ import (
 	"crypto/tls"
 	"errors"
 	"fmt"
+	"sync/atomic"
 )
 
 var ErrUntrustedPeer = errors.New("karşı tarafın sertifikası eşleşmiyor")
@@ -38,6 +39,23 @@ func SessionClient(id *Identity, teacher Fingerprint) (*tls.Config, error) {
 		return nil, errors.New("öğretmen parmak izi eksik")
 	}
 	return newConfig(id, func(fp Fingerprint) bool { return fp == teacher })
+}
+
+// WatchVerified returns a copy of cfg for a single connection, and a function
+// that tells whether the peer proved its identity on it. Until then an error,
+// even a TLS alert, may come from anybody on the network.
+func WatchVerified(cfg *tls.Config) (*tls.Config, func() bool) {
+	var ok atomic.Bool
+	check := cfg.VerifyConnection
+	cfg = cfg.Clone()
+	cfg.VerifyConnection = func(cs tls.ConnectionState) error {
+		if err := check(cs); err != nil {
+			return err
+		}
+		ok.Store(true)
+		return nil
+	}
+	return cfg, ok.Load
 }
 
 // Pairing is for both ends of a pairing connection. The peer must present a

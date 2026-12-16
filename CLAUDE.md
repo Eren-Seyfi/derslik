@@ -31,6 +31,8 @@ make check                test + windows
 - Gösterge görünmüyorsa kare üretilmez ve gönderilmez. Gizli izleme, tuş kaydı, antivirüs atlatma, süreç gizleme eklenmez.
 - Ekran görüntüsü diske yazılmaz. Audit logu yazılamazsa izleme başlamaz.
 - Parola girilmeden öğretmen hiçbir port açmaz.
+- `--pair` yönetici yetkisiyle çalışır: log ve WebView2 verisi dahil her dosyayı yalnızca yöneticinin yazabildiği öğrenci klasörüne yazar, kullanıcı profiline yazmaz.
+- Öğretmenin reddi, yalnızca sertifikası o bağlantıda doğrulandıysa geçerlidir (`identity.WatchVerified`).
 - Özel anahtar ve `.devdata/` repoya girmez.
 
 ## Kararlar
@@ -48,5 +50,6 @@ make check                test + windows
 - Öğretmen bilgisayarındaki standart bir kullanıcı öğretmen dosyalarını silebilir veya bozabilir. Özel anahtarı parolasız okuyamaz.
 - Öğrenci programı Görev Yöneticisi'nden kapatabilir; izleme de onunla biter.
 - Aynı ağdaki biri `--pair` açıkken hatalı denemelerle kodu yeniletebilir. Geciktirir, yetki vermez.
+- Aynı ağda çok sayıda sahte yanıt üreten biri öğretmenin bulunmasını geciktirebilir. Yedek yol, `--pair` ekranında IP girmektir.
 - PAKE kütüphanesinin bağımsız denetimi bulunamadı.
 - UAC ve kilit ekranı izlenemez.

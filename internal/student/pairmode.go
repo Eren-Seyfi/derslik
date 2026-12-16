@@ -17,9 +17,6 @@ import (
 	"derslik/internal/transport"
 )
 
-// maxDials limits how many teachers may talk to --pair at once.
-const maxDials = 4
-
 // PairState is what the --pair screen shows.
 type PairState struct {
 	Code        string `json:"code"`
@@ -56,7 +53,7 @@ type PairMode struct {
 	address netip.Addr
 	current string
 	paired  string
-	dialing map[netip.AddrPort]bool
+	dialing dialSet
 	done    context.CancelFunc
 }
 
@@ -75,8 +72,7 @@ func NewPairMode(store Store, hostname string, net Network, log *slog.Logger) (*
 	}
 	p := &PairMode{
 		store: store, hostname: hostname, net: net, log: log, id: id, tls: cfg,
-		issuer:  pairing.NewIssuer(time.Now),
-		dialing: map[netip.AddrPort]bool{},
+		issuer: pairing.NewIssuer(time.Now),
 	}
 	if rec, err := store.Pairing(); err != nil {
 		log.Warn("eski eşleşme okunamadı", "hata", err)
@@ -120,14 +116,13 @@ func (p *PairMode) Run(ctx context.Context) {
 func (p *PairMode) try(ctx context.Context, addr netip.AddrPort) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if p.dialing[addr] || len(p.dialing) >= maxDials || p.paired != "" {
+	if p.paired != "" || !p.dialing.add(addr) {
 		return
 	}
-	p.dialing[addr] = true
 	go func() {
 		defer func() {
 			p.mu.Lock()
-			delete(p.dialing, addr)
+			p.dialing.remove(addr)
 			p.mu.Unlock()
 		}()
 		c, cs, err := transport.Dial(ctx, addr, p.tls, p.net.Policy, protocol.PairFromTeacher)

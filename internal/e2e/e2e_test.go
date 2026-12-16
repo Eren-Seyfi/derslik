@@ -60,6 +60,7 @@ type lab struct {
 	net     student.Network
 	session int
 	frames  atomic.Int64
+	hostile []netip.Addr
 }
 
 func newLab(t *testing.T) *lab {
