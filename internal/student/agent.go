@@ -15,6 +15,7 @@ import (
 	"derslik/internal/config"
 	"derslik/internal/discovery"
 	"derslik/internal/identity"
+	"derslik/internal/input"
 	"derslik/internal/netguard"
 	"derslik/internal/protocol"
 	"derslik/internal/transport"
@@ -23,12 +24,13 @@ import (
 type Status string
 
 const (
-	StatusUnpaired  Status = "unpaired"
-	StatusSearching Status = "searching"
-	StatusConnected Status = "connected"
-	StatusWatched   Status = "watched"
-	StatusRejected  Status = "rejected"
-	StatusUpdate    Status = "update"
+	StatusUnpaired   Status = "unpaired"
+	StatusSearching  Status = "searching"
+	StatusConnected  Status = "connected"
+	StatusWatched    Status = "watched"
+	StatusControlled Status = "controlled"
+	StatusRejected   Status = "rejected"
+	StatusUpdate     Status = "update"
 )
 
 var (
@@ -50,6 +52,7 @@ type Agent struct {
 	Seeker    discovery.Seeker
 	Capturer  capture.Capturer
 	Indicator Indicator
+	Keyboard  *input.Keyboard
 	Log       *slog.Logger
 	OnStatus  func(Status)
 
@@ -58,18 +61,22 @@ type Agent struct {
 	// LongWait follows a rejection or a version mismatch.
 	LongWait time.Duration
 	Wait     func(failures int) time.Duration
+	// InputTimeout ends control when the teacher goes silent.
+	InputTimeout time.Duration
 }
 
 // NewAgent fills in the production settings.
-func NewAgent(store Store, hostname string, c capture.Capturer, ind Indicator, log *slog.Logger) *Agent {
+func NewAgent(store Store, hostname string, c capture.Capturer, inj input.Injector, ind Indicator, log *slog.Logger) *Agent {
 	policy := netguard.Default()
 	return &Agent{
 		Store: store, Hostname: hostname, Policy: policy, Capturer: c, Indicator: ind, Log: log,
+		Keyboard:       input.NewKeyboard(inj),
 		Seeker:         discovery.Seeker{Port: netguard.UDPPort, Policy: policy},
 		OnStatus:       func(Status) {},
 		RecheckPairing: 10 * time.Second,
 		LongWait:       5 * time.Minute,
 		Wait:           backoff.Reconnect,
+		InputTimeout:   inputTimeout,
 	}
 }
 
@@ -232,9 +239,11 @@ func (a *Agent) session(ctx context.Context, c *transport.Conn) error {
 
 	// One watch at a time: stop waits for the indicator to go away before the
 	// next watch may show it again.
-	var active uint32
-	stop := func() {}
-	defer func() { stop() }()
+	var now *running
+	defer func() {
+		cancel() // a hanging send must not keep keys pressed or the notice up
+		now.stop()
+	}()
 	for {
 		m, _, err := c.Recv(ctx)
 		if err != nil {
@@ -242,30 +251,69 @@ func (a *Agent) session(ctx context.Context, c *transport.Conn) error {
 		}
 		switch m := m.(type) {
 		case protocol.WatchStart:
-			stop()
-			active = m.WatchID
-			stop = a.startWatch(ctx, c, m)
+			now.stop()
+			now = a.startWatch(ctx, c, protocol.WatchView(m))
+		case protocol.WatchView:
+			if now != nil && m.WatchID == now.id {
+				now.view.set(m)
+			}
 		case protocol.WatchStop:
-			if m.WatchID == active {
-				stop()
-				stop = func() {}
+			if now != nil && m.WatchID == now.id {
+				now.stop()
+				now = nil
+			}
+		case protocol.ControlStart:
+			if now != nil {
+				now.control.begin(m.ControlID)
+			} else {
+				c.Send(ctx, protocol.ControlStopped{ControlID: m.ControlID, Reason: protocol.ReasonIndicator})
+			}
+		case protocol.ControlStop:
+			if now != nil {
+				now.control.stop(m.ControlID)
+			}
+		case protocol.Input:
+			if now != nil {
+				now.control.apply(m)
 			}
 		}
 	}
 }
 
-func (a *Agent) startWatch(ctx context.Context, c frameConn, m protocol.WatchStart) (stop func()) {
-	ctx, cancel := context.WithCancel(ctx)
-	done := make(chan struct{})
+// running is the watch the teacher asked for last.
+type running struct {
+	id      uint32
+	view    *view
+	control *control
+	cancel  context.CancelFunc
+	done    chan struct{}
+}
+
+func (r *running) stop() {
+	if r != nil {
+		r.cancel()
+		<-r.done
+	}
+}
+
+func (a *Agent) startWatch(session context.Context, c frameConn, m protocol.WatchView) *running {
+	ctx, cancel := context.WithCancel(session)
+	r := &running{id: m.WatchID, view: newView(m), cancel: cancel, done: make(chan struct{})}
+	r.control = &control{ctx: ctx, session: session, conn: c, indicator: a.Indicator, keyboard: a.Keyboard, log: a.Log, timeout: a.InputTimeout,
+		onChange: func(active bool) {
+			if active {
+				a.OnStatus(StatusControlled)
+			} else {
+				a.OnStatus(StatusWatched)
+			}
+		}}
 	go func() {
-		defer close(done)
-		watch{c, a.Capturer, a.Indicator, a.Log, m, func() { a.OnStatus(StatusWatched) }}.run(ctx)
+		defer close(r.done)
+		watch{session, c, a.Capturer, a.Indicator, a.Log, m.WatchID, r.view,
+			func() { a.OnStatus(StatusWatched); r.control.allow() }, r.control.close}.run(ctx)
 		a.OnStatus(StatusConnected)
 	}()
-	return func() {
-		cancel()
-		<-done
-	}
+	return r
 }
 
 func sessionError(err error) error {

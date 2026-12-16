@@ -20,7 +20,7 @@ const (
 func (r Role) Valid() bool { return r == RoleStudent || r == RoleTeacher }
 
 // Version is the application version shown to the other side.
-var Version = "0.2.0"
+var Version = "0.3.0"
 
 type Options struct {
 	Role    Role

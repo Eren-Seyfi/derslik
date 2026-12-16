@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"sync"
 	"time"
 
 	"derslik/internal/capture"
@@ -11,11 +12,20 @@ import (
 	"derslik/internal/stream"
 )
 
-// Indicator is the notice the student sees while being watched.
+// Mode is what the indicator tells the student.
+type Mode string
+
+const (
+	ModeWatch   Mode = "watch"
+	ModeControl Mode = "control"
+)
+
+// Indicator is the notice the student sees while being watched or controlled.
 type Indicator interface {
-	// Show returns once the notice is really on screen.
-	Show(ctx context.Context) error
-	// Visible is asked before every single frame.
+	// Show returns once the notice for this mode is really on screen. Changing
+	// the mode of a visible notice must not hide it in between.
+	Show(ctx context.Context, mode Mode) error
+	// Visible is asked before every single frame and every input.
 	Visible() bool
 	Hide()
 }
@@ -28,7 +38,7 @@ type frameConn interface {
 
 const (
 	indicatorTimeout   = 3 * time.Second
-	maxCaptureFailures = 5
+	maxCaptureFailures = 5 // seconds
 )
 
 var errIndicatorGone = errors.New("gösterge görünmüyor")
@@ -36,12 +46,42 @@ var errIndicatorGone = errors.New("gösterge görünmüyor")
 // watch is one run of screen capture. The indicator is a precondition, not a
 // side effect: without it no frame is made or sent.
 type watch struct {
+	// session outlives the watch. Frames are sent under it, because giving up
+	// in the middle of a message would cost the whole connection.
+	session   context.Context
 	conn      frameConn
 	capturer  capture.Capturer
 	indicator Indicator
 	log       *slog.Logger
-	req       protocol.WatchStart
+	id        uint32
+	view      *view
 	onStart   func()
+	onEnd     func() // before the indicator goes away
+}
+
+// view is the wanted size and rate, which may change during a watch.
+type view struct {
+	mu      sync.Mutex
+	want    protocol.WatchView
+	changed chan struct{}
+}
+
+func newView(m protocol.WatchView) *view { return &view{want: m, changed: make(chan struct{}, 1)} }
+
+func (v *view) set(m protocol.WatchView) {
+	v.mu.Lock()
+	v.want = m
+	v.mu.Unlock()
+	select {
+	case v.changed <- struct{}{}:
+	default:
+	}
+}
+
+func (v *view) get() protocol.WatchView {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	return v.want
 }
 
 // run blocks until ctx ends or the watch cannot continue. The indicator is
@@ -49,6 +89,7 @@ type watch struct {
 func (w watch) run(ctx context.Context) {
 	defer w.indicator.Hide()
 	reason := w.stream(ctx)
+	w.onEnd()
 	if ctx.Err() != nil {
 		reason = protocol.ReasonRequested
 	}
@@ -56,18 +97,18 @@ func (w watch) run(ctx context.Context) {
 	// ctx may be over while the connection still works.
 	sctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Second)
 	defer cancel()
-	w.conn.Send(sctx, protocol.WatchStopped{WatchID: w.req.WatchID, Reason: reason})
+	w.conn.Send(sctx, protocol.WatchStopped{WatchID: w.id, Reason: reason})
 }
 
 func (w watch) stream(ctx context.Context) (reason string) {
 	sctx, cancelShow := context.WithTimeout(ctx, indicatorTimeout)
-	err := w.indicator.Show(sctx)
+	err := w.indicator.Show(sctx, ModeWatch)
 	cancelShow()
 	if err != nil || !w.indicator.Visible() {
 		w.log.Warn("gösterge açılamadı", "hata", err)
 		return protocol.ReasonIndicator
 	}
-	if w.conn.Send(ctx, protocol.WatchStarted{WatchID: w.req.WatchID}) != nil {
+	if w.conn.Send(ctx, protocol.WatchStarted{WatchID: w.id}) != nil {
 		return protocol.ReasonRequested
 	}
 	w.onStart()
@@ -99,15 +140,16 @@ func (w watch) capture(ctx context.Context, out *stream.Latest[[]byte]) error {
 	var enc capture.Encoder
 	var seq uint32
 	failures := 0
-	tick := time.NewTicker(time.Second / time.Duration(w.req.FPS))
+	want := w.view.get()
+	tick := time.NewTicker(interval(want))
 	defer tick.Stop()
 	for {
 		if !w.indicator.Visible() {
 			return errIndicatorGone
 		}
-		data, err := w.frame(&enc, seq+1)
+		data, err := w.frame(&enc, want, seq+1)
 		if err != nil { // locked screen, UAC prompt
-			if failures++; failures >= maxCaptureFailures {
+			if failures++; failures >= maxCaptureFailures*want.FPS {
 				return err
 			}
 		} else {
@@ -119,21 +161,33 @@ func (w watch) capture(ctx context.Context, out *stream.Latest[[]byte]) error {
 		case <-ctx.Done():
 			return ctx.Err()
 		case <-tick.C:
+		case <-w.view.changed: // answer at once, then keep the new pace
+			want = w.view.get()
+			tick.Reset(interval(want))
 		}
 	}
 }
 
-func (w watch) frame(enc *capture.Encoder, seq uint32) ([]byte, error) {
+func interval(v protocol.WatchView) time.Duration { return time.Second / time.Duration(v.FPS) }
+
+func (w watch) frame(enc *capture.Encoder, want protocol.WatchView, seq uint32) ([]byte, error) {
 	now := time.Now()
 	img, err := w.capturer.Capture()
 	if err != nil {
 		return nil, err
 	}
-	jpg, width, height, err := enc.Encode(img, w.req.MaxWidth, w.req.MaxHeight)
+	jpg, width, height, err := enc.Encode(img, want.MaxWidth, want.MaxHeight)
 	if err != nil {
 		return nil, err
 	}
-	return protocol.EncodeFrame(protocol.Frame{WatchID: w.req.WatchID, Seq: seq, Captured: now, Width: width, Height: height, JPEG: jpg})
+	// A very large and busy screen can outgrow a message; half the size is
+	// better than no picture.
+	if len(jpg) > protocol.MaxFrame-protocol.HeaderSize {
+		if jpg, width, height, err = enc.Encode(img, width/2, height/2); err != nil {
+			return nil, err
+		}
+	}
+	return protocol.EncodeFrame(protocol.Frame{WatchID: w.id, Seq: seq, Captured: now, Width: width, Height: height, JPEG: jpg})
 }
 
 func (w watch) send(ctx context.Context, frames *stream.Latest[[]byte]) error {
@@ -145,7 +199,7 @@ func (w watch) send(ctx context.Context, frames *stream.Latest[[]byte]) error {
 		if !w.indicator.Visible() {
 			return errIndicatorGone
 		}
-		if err := w.conn.SendFrame(ctx, b); err != nil {
+		if err := w.conn.SendFrame(w.session, b); err != nil {
 			return err
 		}
 	}

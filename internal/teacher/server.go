@@ -74,8 +74,9 @@ type Server struct {
 	mu       sync.Mutex
 	sessions map[identity.Fingerprint]*session
 	outdated map[identity.Fingerprint]bool
-	lesson   time.Time // zero while no lesson runs
-	adding   *addition // see adding.go
+	lesson   time.Time            // zero while no lesson runs
+	adding   *addition            // see adding.go
+	enlarged identity.Fingerprint // zero while the grid is shown; see control.go
 }
 
 // session is one connected student. Fields below mu belong to Server.mu.
@@ -84,6 +85,7 @@ type session struct {
 	conn   *transport.Conn
 	cancel context.CancelFunc
 	out    chan protocol.Message
+	done   <-chan struct{}
 
 	watchID  uint32 // last requested watch
 	asked    bool
@@ -92,6 +94,9 @@ type session struct {
 	retryAt  time.Time
 	frame    []byte
 	seq      uint32
+
+	controlID uint32
+	control   Control
 }
 
 // Start opens the ports. Without an unlocked identity there is no Server, and
@@ -197,9 +202,7 @@ func (s *Server) serve(ctx context.Context, c *transport.Conn, cs *tls.Connectio
 			return
 		}
 		if f != nil {
-			if !s.onFrame(sess, f) {
-				return
-			}
+			s.onFrame(sess, f)
 			continue
 		}
 		switch m := m.(type) {
@@ -207,6 +210,10 @@ func (s *Server) serve(ctx context.Context, c *transport.Conn, cs *tls.Connectio
 			s.onWatchStarted(sess, m.WatchID)
 		case protocol.WatchStopped:
 			s.onWatchStopped(sess, m)
+		case protocol.ControlStarted:
+			s.onControlStarted(sess, m.ControlID)
+		case protocol.ControlStopped:
+			s.onControlStopped(sess, m)
 		default:
 			return
 		}
@@ -217,7 +224,7 @@ func (s *Server) serve(ctx context.Context, c *transport.Conn, cs *tls.Connectio
 func (s *Server) register(ctx context.Context, peer identity.VerifiedPeer, c *transport.Conn) (*session, context.Context, bool) {
 	ctx, cancel := context.WithCancel(ctx)
 	stop := context.AfterFunc(s.ctx, cancel)
-	sess := &session{fp: peer.Fingerprint, conn: c, out: make(chan protocol.Message, 8),
+	sess := &session{fp: peer.Fingerprint, conn: c, out: make(chan protocol.Message, 16), done: ctx.Done(), control: ControlOff,
 		cancel: func() { stop(); cancel() }}
 
 	s.mu.Lock()
@@ -281,10 +288,11 @@ func (s *Server) askWatch(sess *session) {
 	sess.watchID++
 	sess.asked, sess.problem = true, false
 	sess.retryAt = time.Now().Add(retryWatch)
-	s.queue(sess, protocol.WatchStart{WatchID: sess.watchID, MaxWidth: gridWidth, MaxHeight: gridHeight, FPS: gridFPS})
+	s.queue(sess, protocol.WatchStart(s.viewOf(sess)))
 }
 
 func (s *Server) endWatch(sess *session, reason string) {
+	s.endControl(sess, reason)
 	if sess.watching {
 		s.record(EventWatchStopped, sess.fp, reason)
 	}
@@ -333,23 +341,20 @@ func (s *Server) onWatchStopped(sess *session, m protocol.WatchStopped) {
 	s.cfg.OnChange()
 }
 
-// onFrame reports false if the student broke the rules.
-func (s *Server) onFrame(sess *session, f *protocol.Frame) bool {
+func (s *Server) onFrame(sess *session, f *protocol.Frame) {
 	s.mu.Lock()
-	if !sess.watching || f.WatchID != sess.watchID { // left over from a stopped watch
+	want := s.viewOf(sess)
+	// Frames of a stopped watch, or still at full size after shrinking, may be
+	// on their way.
+	if !sess.watching || f.WatchID != sess.watchID || f.Width > want.MaxWidth || f.Height > want.MaxHeight {
 		s.mu.Unlock()
-		return true
-	}
-	if f.Width > gridWidth || f.Height > gridHeight {
-		s.mu.Unlock()
-		return false
+		return
 	}
 	sess.frame = f.JPEG
 	sess.seq++
 	id, seq := sess.fp.String(), sess.seq
 	s.mu.Unlock()
 	s.cfg.OnFrame(id, seq)
-	return true
 }
 
 // keepWatching repeats requests that failed or got no answer.
@@ -399,6 +404,7 @@ func (s *Server) StopLesson() {
 		return
 	}
 	s.lesson = time.Time{}
+	s.setEnlarged(identity.Fingerprint{})
 	for _, sess := range s.sessions {
 		if sess.asked {
 			s.queue(sess, protocol.WatchStop{WatchID: sess.watchID})
@@ -417,6 +423,9 @@ func (s *Server) Remove(fp identity.Fingerprint) error {
 	s.mu.Lock()
 	d, err := s.store.Remove(fp)
 	if err == nil {
+		if s.enlarged == fp {
+			s.enlarged = identity.Fingerprint{}
+		}
 		if sess := s.sessions[fp]; sess != nil {
 			s.endWatch(sess, "removed")
 			sess.cancel()
@@ -467,6 +476,19 @@ func (s *Server) Devices() []DeviceView {
 		out = append(out, v)
 	}
 	return out
+}
+
+// Enlarged returns the enlarged device, or an empty id while the grid is shown.
+func (s *Server) Enlarged() (id string, c Control) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.enlarged.IsZero() {
+		return "", ControlOff
+	}
+	if sess := s.sessions[s.enlarged]; sess != nil {
+		return s.enlarged.String(), sess.control
+	}
+	return s.enlarged.String(), ControlOff
 }
 
 // Lesson returns when the running lesson started.

@@ -29,6 +29,8 @@ type State struct {
 	Devices       []DeviceView `json:"devices"`
 	Lesson        bool         `json:"lesson"`
 	LessonSeconds int          `json:"lessonSeconds"`
+	Enlarged      string       `json:"enlarged"` // device id, or empty for the grid
+	Control       Control      `json:"control"`
 }
 
 // Service is the teacher interface's only way into the program.
@@ -70,9 +72,10 @@ func (s *Service) State() State {
 		if _, err := os.Stat(s.identityPath()); errors.Is(err, fs.ErrNotExist) {
 			phase = PhaseSetup
 		}
-		return State{Phase: phase, Devices: []DeviceView{}}
+		return State{Phase: phase, Devices: []DeviceView{}, Control: ControlOff}
 	}
 	st := State{Phase: PhaseOpen, Devices: srv.Devices()}
+	st.Enlarged, st.Control = srv.Enlarged()
 	if start, ok := srv.Lesson(); ok {
 		st.Lesson, st.LessonSeconds = true, int(time.Since(start).Seconds())
 	}
@@ -159,6 +162,46 @@ func (s *Service) StopLesson() error {
 	}
 	srv.StopLesson()
 	return nil
+}
+
+func (s *Service) Enlarge(id string) error {
+	return s.edit(id, func(srv *Server, fp identity.Fingerprint) error { return srv.Enlarge(fp) })
+}
+
+func (s *Service) Shrink() error {
+	srv, err := s.open()
+	if err != nil {
+		return err
+	}
+	srv.Shrink()
+	return nil
+}
+
+func (s *Service) StartControl() error {
+	srv, err := s.open()
+	if err != nil {
+		return err
+	}
+	return srv.StartControl()
+}
+
+func (s *Service) StopControl() error {
+	srv, err := s.open()
+	if err != nil {
+		return err
+	}
+	srv.StopControl()
+	return nil
+}
+
+// SendInput passes mouse and keyboard events to the controlled student. The
+// window also calls it once a second without events, to show it is alive.
+func (s *Service) SendInput(events []InputEvent) error {
+	srv, err := s.open()
+	if err != nil {
+		return err
+	}
+	return srv.SendInput(events)
 }
 
 func (s *Service) OpenAdding() error {

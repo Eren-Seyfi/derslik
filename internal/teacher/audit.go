@@ -12,7 +12,8 @@ import (
 // maxAudit is the size at which the log is moved aside, keeping one older file.
 const maxAudit = 10 << 20
 
-// AuditEntry says who watched which computer, and when. It never holds images.
+// AuditEntry says who watched or controlled which computer, and when. It never
+// holds images or input.
 type AuditEntry struct {
 	Time   time.Time `json:"time"`
 	Event  string    `json:"event"`
@@ -23,12 +24,14 @@ type AuditEntry struct {
 }
 
 const (
-	EventLessonStarted = "lesson_started"
-	EventLessonStopped = "lesson_stopped"
-	EventWatchStarted  = "watch_started"
-	EventWatchStopped  = "watch_stopped"
-	EventPaired        = "paired"
-	EventRemoved       = "removed"
+	EventLessonStarted  = "lesson_started"
+	EventLessonStopped  = "lesson_stopped"
+	EventWatchStarted   = "watch_started"
+	EventWatchStopped   = "watch_stopped"
+	EventControlStarted = "control_started"
+	EventControlStopped = "control_stopped"
+	EventPaired         = "paired"
+	EventRemoved        = "removed"
 )
 
 type audit struct {

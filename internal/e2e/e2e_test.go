@@ -8,6 +8,7 @@ import (
 	"image"
 	"image/jpeg"
 	"log/slog"
+	"math/rand/v2"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -34,13 +35,26 @@ const password = "öğretmen-parolası"
 
 var policy = netguard.Policy{AllowLoopback: true}
 
+// freePort stays below the range the system uses for outgoing connections, so
+// that none of those can take the port before the test does.
 func freePort(t *testing.T) int {
-	c, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
-	if err != nil {
-		t.Fatal(err)
+	for range 100 {
+		port := 20000 + rand.IntN(10000)
+		at := net.JoinHostPort("127.0.0.1", itoa(port))
+		tcp, err := net.Listen("tcp4", at)
+		if err != nil {
+			continue
+		}
+		udp, err := net.ListenPacket("udp4", at)
+		tcp.Close()
+		if err != nil {
+			continue
+		}
+		udp.Close()
+		return port
 	}
-	defer c.Close()
-	return c.LocalAddr().(*net.UDPAddr).Port
+	t.Fatal("no free port")
+	return 0
 }
 
 func eventually(t *testing.T, what string, ok func() bool) {
@@ -110,12 +124,14 @@ type indicator struct {
 	mu             sync.Mutex
 	visible, fails bool
 	shown          int
+	mode           student.Mode
 }
 
-func (i *indicator) Show(context.Context) error {
+func (i *indicator) Show(_ context.Context, m student.Mode) error {
 	i.mu.Lock()
 	defer i.mu.Unlock()
 	i.visible = !i.fails
+	i.mode = m
 	i.shown++
 	return nil
 }
@@ -145,6 +161,7 @@ type pupil struct {
 	store  student.Store
 	ind    *indicator
 	cam    *camera
+	hands  *hands
 	status atomic.Value
 	stop   context.CancelFunc
 }
@@ -152,6 +169,7 @@ type pupil struct {
 func (l *lab) pupil(name string) *pupil {
 	p := &pupil{name: name, store: student.Store{Dir: filepath.Join(l.T.TempDir(), "student")}, ind: &indicator{}}
 	p.cam = &camera{ind: p.ind}
+	p.hands = &hands{ind: p.ind}
 	p.status.Store(student.Status(""))
 	return p
 }
@@ -181,11 +199,12 @@ func (l *lab) pair(p *pupil) {
 }
 
 func (l *lab) run(p *pupil) {
-	a := student.NewAgent(p.store, p.name, p.cam, p.ind, slog.New(slog.DiscardHandler))
+	a := student.NewAgent(p.store, p.name, p.cam, p.hands, p.ind, slog.New(slog.DiscardHandler))
 	a.Policy, a.Seeker = policy, l.net.Seeker
 	a.OnStatus = func(s student.Status) { p.status.Store(s) }
 	a.Wait = func(int) time.Duration { return 50 * time.Millisecond }
 	a.RecheckPairing = 100 * time.Millisecond
+	a.InputTimeout = 1500 * time.Millisecond
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	go func() { a.Run(ctx); close(done) }()

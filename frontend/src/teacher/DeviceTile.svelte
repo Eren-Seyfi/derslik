@@ -2,9 +2,10 @@
   import { tick } from "svelte";
   import type { DeviceView } from "../../bindings/derslik/internal/teacher";
 
-  let { device, picture, onrename, onremove, onmove }: {
+  let { device, picture, onenlarge, onrename, onremove, onmove }: {
     device: DeviceView;
     picture: number;
+    onenlarge: () => void;
     onrename: (name: string) => Promise<boolean>;
     onremove: () => void;
     onmove: (step: number) => void;
@@ -46,13 +47,13 @@
 </script>
 
 <article class={device.status}>
-  <div class="screen">
-    {#if live}
-      <img src={`/frames/${device.id}?s=${picture}`} alt={`${device.name} ekranı`} draggable="false" />
-    {:else}
-      <span>{texts[device.status]}</span>
-    {/if}
-  </div>
+  {#if live}
+    <button class="screen" onclick={onenlarge} title="Büyüt" aria-label={`${device.name} ekranını büyüt`}>
+      <img src={`/frames/${device.id}?s=${picture}`} alt="" draggable="false" />
+    </button>
+  {:else}
+    <div class="screen"><span>{texts[device.status]}</span></div>
+  {/if}
   <footer>
     {#if editing}
       <input bind:value={name} bind:this={field} maxlength="64" aria-label="Cihaz adı"
@@ -75,6 +76,8 @@
 
 <style>
   .screen {
+    width: 100%;
+    padding: 0;
     aspect-ratio: 16 / 9;
     display: grid;
     place-items: center;
@@ -86,6 +89,7 @@
     text-align: center;
   }
   .watching .screen { border-color: var(--chalk); }
+  button.screen:hover { border-color: var(--board); }
   .offline .screen { border-color: var(--line); background: #e3e8e4; color: var(--ink-soft); }
   .update .screen, .problem .screen { border-color: var(--alarm); }
   .screen span { padding: 0 0.75rem; }

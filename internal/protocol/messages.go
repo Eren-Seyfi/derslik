@@ -12,7 +12,7 @@ import (
 )
 
 // Version changes whenever the two sides can no longer talk to each other.
-const Version = 1
+const Version = 2
 
 const (
 	MaxText  = 16 << 10
@@ -70,11 +70,70 @@ type (
 	}
 )
 
-// Reasons in WatchStopped.
+// Remote control. It exists only inside a running watch.
+type (
+	// WatchView changes the size and rate of a watch without restarting it.
+	WatchView struct {
+		WatchID   uint32 `json:"watchId"`
+		MaxWidth  int    `json:"maxWidth"`
+		MaxHeight int    `json:"maxHeight"`
+		FPS       int    `json:"fps"`
+	}
+	ControlStart struct {
+		ControlID uint32 `json:"controlId"`
+	}
+	ControlStarted struct {
+		ControlID uint32 `json:"controlId"`
+	}
+	ControlStop struct {
+		ControlID uint32 `json:"controlId"`
+	}
+	ControlStopped struct {
+		ControlID uint32 `json:"controlId"`
+		Reason    string `json:"reason"`
+	}
+	// Input carries events in the order they happened. An empty one only says
+	// that the teacher is still there.
+	Input struct {
+		ControlID uint32       `json:"controlId"`
+		Events    []InputEvent `json:"events"`
+	}
+	// InputEvent uses the fields its kind needs; the others stay zero.
+	InputEvent struct {
+		Kind   string  `json:"kind"`
+		X      float64 `json:"x,omitempty"` // 0..1 of the screen
+		Y      float64 `json:"y,omitempty"`
+		Button int     `json:"button,omitempty"` // 0 left, 1 middle, 2 right, 3 back, 4 forward
+		Down   bool    `json:"down,omitempty"`
+		DX     int     `json:"dx,omitempty"` // 120 per wheel notch, right and up are positive
+		DY     int     `json:"dy,omitempty"`
+		Key    uint16  `json:"key,omitempty"` // scan code of the physical key
+	}
+)
+
+// Kinds of InputEvent.
+const (
+	InputMove    = "move"
+	InputButton  = "button"
+	InputWheel   = "wheel"
+	InputKey     = "key"
+	InputRelease = "release" // let go of everything held down
+)
+
+const (
+	MaxEvents  = 64
+	MaxWheel   = 1200
+	MaxButton  = 4
+	maxScan    = 0x7f
+	scanPrefix = 0xe000 // extended keys, such as the arrows
+)
+
+// Reasons in WatchStopped and ControlStopped.
 const (
 	ReasonRequested = "requested"
 	ReasonIndicator = "indicator"
 	ReasonCapture   = "capture"
+	ReasonTimeout   = "timeout" // control only: the teacher went silent
 )
 
 // Pairing messages.
@@ -100,18 +159,24 @@ type (
 	PairDone struct{}
 )
 
-func (Hello) kind() string        { return "hello" }
-func (Welcome) kind() string      { return "welcome" }
-func (WatchStart) kind() string   { return "watch_start" }
-func (WatchStarted) kind() string { return "watch_started" }
-func (WatchStop) kind() string    { return "watch_stop" }
-func (WatchStopped) kind() string { return "watch_stopped" }
-func (PairHello) kind() string    { return "pair_hello" }
-func (PakeA) kind() string        { return "pake_a" }
-func (PakeB) kind() string        { return "pake_b" }
-func (PakeC) kind() string        { return "pake_c" }
-func (PairWait) kind() string     { return "pair_wait" }
-func (PairDone) kind() string     { return "pair_done" }
+func (Hello) kind() string          { return "hello" }
+func (Welcome) kind() string        { return "welcome" }
+func (WatchStart) kind() string     { return "watch_start" }
+func (WatchStarted) kind() string   { return "watch_started" }
+func (WatchStop) kind() string      { return "watch_stop" }
+func (WatchStopped) kind() string   { return "watch_stopped" }
+func (WatchView) kind() string      { return "watch_view" }
+func (ControlStart) kind() string   { return "control_start" }
+func (ControlStarted) kind() string { return "control_started" }
+func (ControlStop) kind() string    { return "control_stop" }
+func (ControlStopped) kind() string { return "control_stopped" }
+func (Input) kind() string          { return "input" }
+func (PairHello) kind() string      { return "pair_hello" }
+func (PakeA) kind() string          { return "pake_a" }
+func (PakeB) kind() string          { return "pake_b" }
+func (PakeC) kind() string          { return "pake_c" }
+func (PairWait) kind() string       { return "pair_wait" }
+func (PairDone) kind() string       { return "pair_done" }
 
 func check(ok bool, field string) error {
 	if !ok {
@@ -130,6 +195,45 @@ func (m WatchStart) Validate() error {
 		check(m.MaxWidth >= 16 && m.MaxWidth <= MaxWidth, "maxWidth"),
 		check(m.MaxHeight >= 16 && m.MaxHeight <= MaxHeight, "maxHeight"),
 		check(m.FPS >= 1 && m.FPS <= MaxFPS, "fps"))
+}
+func (m WatchView) Validate() error      { return WatchStart(m).Validate() }
+func (m ControlStart) Validate() error   { return check(m.ControlID > 0, "controlId") }
+func (m ControlStarted) Validate() error { return check(m.ControlID > 0, "controlId") }
+func (m ControlStop) Validate() error    { return check(m.ControlID > 0, "controlId") }
+func (m ControlStopped) Validate() error {
+	known := m.Reason == ReasonRequested || m.Reason == ReasonIndicator || m.Reason == ReasonTimeout
+	return errors.Join(check(m.ControlID > 0, "controlId"), check(known, "reason"))
+}
+func (m Input) Validate() error {
+	if err := errors.Join(check(m.ControlID > 0, "controlId"), check(len(m.Events) <= MaxEvents, "events")); err != nil {
+		return err
+	}
+	for _, e := range m.Events {
+		if err := e.Validate(); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// Validate never names the key in its error: errors are logged, keys are not.
+func (e InputEvent) Validate() error {
+	ratio := func(v float64) bool { return v >= 0 && v <= 1 } // false for NaN too
+	notches := func(v int) bool { return v >= -MaxWheel && v <= MaxWheel }
+	switch e.Kind {
+	case InputMove:
+		return check(ratio(e.X) && ratio(e.Y), "konum")
+	case InputButton:
+		return check(e.Button >= 0 && e.Button <= MaxButton, "düğme")
+	case InputWheel:
+		return check(notches(e.DX) && notches(e.DY), "tekerlek")
+	case InputKey:
+		code := e.Key &^ scanPrefix
+		return check(code > 0 && code <= maxScan, "tuş")
+	case InputRelease:
+		return nil
+	}
+	return check(false, "girdi türü")
 }
 func (m WatchStarted) Validate() error { return check(m.WatchID > 0, "watchId") }
 func (m WatchStop) Validate() error    { return check(m.WatchID > 0, "watchId") }
@@ -180,8 +284,10 @@ func CleanName(s, fallback string) string {
 
 // decoders lists the only messages each side may send.
 var decoders = map[Direction]map[string]func([]byte) (Message, error){
-	FromStudent:     {"hello": into[Hello], "watch_started": into[WatchStarted], "watch_stopped": into[WatchStopped]},
-	FromTeacher:     {"welcome": into[Welcome], "watch_start": into[WatchStart], "watch_stop": into[WatchStop]},
+	FromStudent: {"hello": into[Hello], "watch_started": into[WatchStarted], "watch_stopped": into[WatchStopped],
+		"control_started": into[ControlStarted], "control_stopped": into[ControlStopped]},
+	FromTeacher: {"welcome": into[Welcome], "watch_start": into[WatchStart], "watch_stop": into[WatchStop],
+		"watch_view": into[WatchView], "control_start": into[ControlStart], "control_stop": into[ControlStop], "input": into[Input]},
 	PairFromStudent: {"pair_hello": into[PairHello], "pake_b": into[PakeB], "pair_wait": into[PairWait], "pair_done": into[PairDone]},
 	PairFromTeacher: {"pake_a": into[PakeA], "pake_c": into[PakeC]},
 }

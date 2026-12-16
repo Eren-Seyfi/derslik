@@ -5,15 +5,20 @@ import (
 	"errors"
 	"image"
 	"image/jpeg"
+	"math"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 )
 
 var samples = map[Direction][]Message{
-	FromStudent:     {Hello{Version, "1.0", "LAB1-PC04"}, WatchStarted{1}, WatchStopped{1, ReasonIndicator}},
-	FromTeacher:     {Welcome{Version}, WatchStart{1, 320, 180, 1}, WatchStop{1}},
+	FromStudent: {Hello{Version, "1.0", "LAB1-PC04"}, WatchStarted{1}, WatchStopped{1, ReasonIndicator},
+		ControlStarted{1}, ControlStopped{1, ReasonTimeout}},
+	FromTeacher: {Welcome{Version}, WatchStart{1, 320, 180, 1}, WatchStop{1},
+		WatchView{1, 1920, 1080, 15}, ControlStart{1}, ControlStop{1},
+		Input{1, []InputEvent{{Kind: InputMove, X: 0.5, Y: 1}, {Kind: InputKey, Key: 0xe048, Down: true}}}},
 	PairFromStudent: {PairHello{Version, "Öğrenci-3", "K7"}, PakeB{[]byte{1}}, PairWait{4}, PairDone{}},
 	PairFromTeacher: {PakeA{[]byte{1}, "OGRETMEN"}, PakeC{[]byte{1}}},
 }
@@ -56,6 +61,33 @@ func TestDecodeRejects(t *testing.T) {
 		if m.Validate() == nil {
 			t.Errorf("accepted %+v", m)
 		}
+	}
+}
+
+func TestInputLimits(t *testing.T) {
+	for _, e := range []InputEvent{
+		{Kind: InputMove}, {Kind: InputMove, X: 1, Y: 1}, {Kind: InputButton, Button: 4}, {Kind: InputWheel, DY: -1200},
+		{Kind: InputKey, Key: 0x1e}, {Kind: InputKey, Key: 0xe05b}, {Kind: InputRelease},
+	} {
+		if err := e.Validate(); err != nil {
+			t.Errorf("%+v: %v", e, err)
+		}
+	}
+	for _, e := range []InputEvent{
+		{}, {Kind: "run"}, {Kind: InputMove, X: -0.01}, {Kind: InputMove, Y: 1.01}, {Kind: InputMove, X: math.NaN()},
+		{Kind: InputButton, Button: 5}, {Kind: InputButton, Button: -1}, {Kind: InputWheel, DX: 1201},
+		{Kind: InputKey}, {Kind: InputKey, Key: 0x80}, {Kind: InputKey, Key: 0xe000}, {Kind: InputKey, Key: 0x1001},
+	} {
+		if e.Validate() == nil {
+			t.Errorf("accepted %+v", e)
+		}
+	}
+	if (Input{1, make([]InputEvent, MaxEvents+1)}).Validate() == nil {
+		t.Error("accepted too many events")
+	}
+	full := Input{1, slices.Repeat([]InputEvent{{Kind: InputMove, X: 1.0 / 3, Y: 2.0 / 3}}, MaxEvents)}
+	if data, err := Encode(full); err != nil || len(data) > MaxText {
+		t.Errorf("a full message must fit: %d bytes, %v", len(data), err)
 	}
 }
 

@@ -4,7 +4,7 @@ import (
 	"context"
 	"errors"
 	"io/fs"
-	"sync/atomic"
+	"sync"
 	"time"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
@@ -12,21 +12,23 @@ import (
 
 	"derslik/internal/capture"
 	"derslik/internal/config"
+	"derslik/internal/input"
 	"derslik/internal/student"
 )
 
 var trayText = map[student.Status]string{
-	student.StatusUnpaired:  "Bu bilgisayar eşleştirilmemiş",
-	student.StatusSearching: "Öğretmen aranıyor",
-	student.StatusConnected: "Öğretmene bağlı",
-	student.StatusWatched:   "Ekranınız izleniyor",
-	student.StatusRejected:  "Öğretmen bu bilgisayarı tanımıyor",
-	student.StatusUpdate:    "Güncelleme gerekli",
+	student.StatusUnpaired:   "Bu bilgisayar eşleştirilmemiş",
+	student.StatusSearching:  "Öğretmen aranıyor",
+	student.StatusConnected:  "Öğretmene bağlı",
+	student.StatusWatched:    "Ekranınız izleniyor",
+	student.StatusControlled: "Öğretmen bilgisayarı kontrol ediyor",
+	student.StatusRejected:   "Öğretmen bu bilgisayarı tanımıyor",
+	student.StatusUpdate:     "Güncelleme gerekli",
 }
 
 func runStudent(assets fs.FS, icon, trayIcon []byte, opts config.Options) error {
 	log := studentLog(opts)
-	page := &IndicatorPage{}
+	page := &IndicatorPage{want: student.ModeWatch}
 	o := baseOptions(assets, icon, opts, "student", log, passThrough)
 	o.Services = []application.Service{application.NewService(page)}
 	o.Windows.DisableQuitOnLastWindowClosed = true
@@ -39,7 +41,7 @@ func runStudent(assets fs.FS, icon, trayIcon []byte, opts config.Options) error 
 	tray := app.SystemTray.New().SetIcon(trayIcon).SetMenu(menu)
 	tray.SetTooltip("Sınıf")
 
-	agent := student.NewAgent(student.Store{Dir: opts.StudentDir()}, hostname(), capture.New(), newIndicator(app, page), log)
+	agent := student.NewAgent(student.Store{Dir: opts.StudentDir()}, hostname(), capture.New(), input.New(log), newIndicator(app, page), log)
 	agent.OnStatus = func(s student.Status) {
 		status.SetLabel(trayText[s])
 		menu.Update()
@@ -51,14 +53,44 @@ func runStudent(assets fs.FS, icon, trayIcon []byte, opts config.Options) error 
 	return app.Run()
 }
 
-// IndicatorPage lets the notice's page report that its text is on screen.
-type IndicatorPage struct{ ready atomic.Bool }
+const eventIndicator = "indicator:mode"
 
-// Ready is called by the page after it has been drawn.
-func (p *IndicatorPage) Ready() { p.ready.Store(true) }
+// IndicatorPage lets the notice's page ask what to say and report that the
+// text is on screen.
+type IndicatorPage struct {
+	mu          sync.Mutex
+	want, shown student.Mode
+}
+
+// Mode returns the text the page should show.
+func (p *IndicatorPage) Mode() student.Mode {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.want
+}
+
+// Shown is called by the page after it has drawn the text for m.
+func (p *IndicatorPage) Shown(m student.Mode) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.shown = m
+}
+
+func (p *IndicatorPage) set(m student.Mode) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.want = m
+}
+
+func (p *IndicatorPage) drawn() student.Mode {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.shown
+}
 
 // indicator is the always-on-top notice the student sees while being watched.
 type indicator struct {
+	app    *application.App
 	window *application.WebviewWindow
 	page   *IndicatorPage
 }
@@ -84,18 +116,22 @@ func newIndicator(app *application.App, page *IndicatorPage) *indicator {
 	// Alt+F4 and friends do nothing. Only Hide removes the notice, and the
 	// capture loop calls it after the last picture.
 	w.RegisterHook(events.Common.WindowClosing, func(e *application.WindowEvent) { e.Cancel() })
-	return &indicator{w, page}
+	return &indicator{app, w, page}
 }
 
-func (i *indicator) Show(ctx context.Context) error {
-	i.window.Show()
+func (i *indicator) Show(ctx context.Context, mode student.Mode) error {
+	i.page.set(mode)
+	i.app.Event.Emit(eventIndicator, string(mode))
+	if !i.window.IsVisible() {
+		i.window.Show()
+	}
 	i.window.SetAlwaysOnTop(true)
-	if s := application.Get().Screen.GetPrimary(); s != nil {
+	if s := i.app.Screen.GetPrimary(); s != nil {
 		i.window.SetPosition(s.Bounds.X+(s.Bounds.Width-indicatorWidth)/2, s.Bounds.Y)
 	}
-	t := time.NewTicker(50 * time.Millisecond)
+	t := time.NewTicker(20 * time.Millisecond)
 	defer t.Stop()
-	for !i.Visible() {
+	for !i.Visible() || i.page.drawn() != mode {
 		select {
 		case <-ctx.Done():
 			return errors.New("gösterge zamanında görünmedi")
@@ -108,7 +144,7 @@ func (i *indicator) Show(ctx context.Context) error {
 // Visible needs both the window and its drawn page: an empty window tells the
 // student nothing.
 func (i *indicator) Visible() bool {
-	return i.page.ready.Load() && i.window.IsVisible() && !i.window.IsMinimised()
+	return i.page.drawn() != "" && i.window.IsVisible() && !i.window.IsMinimised()
 }
 
 func (i *indicator) Hide() { i.window.Hide() }

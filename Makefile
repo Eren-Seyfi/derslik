@@ -28,6 +28,7 @@ test:
 	go vet . ./internal/...
 	CGO_ENABLED=1 go test -race . ./internal/...
 	go test -tags $(DEV_TAGS) ./internal/config
+	cd frontend && npm test --silent
 
 windows: frontend
 	wails3 generate syso -arch amd64 -icon build/icon.ico -manifest build/sinif.exe.manifest -info build/info.json -out rsrc_windows_amd64.syso

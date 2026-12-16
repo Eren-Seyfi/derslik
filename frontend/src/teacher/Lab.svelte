@@ -127,6 +127,7 @@
             {device}
             picture={room.pictures[device.id] ?? 0}
             onrename={(name) => room.run(() => Service.RenameDevice(device.id, name))}
+            onenlarge={() => room.run(() => Service.Enlarge(device.id))}
             onremove={() => (removing = device)}
             onmove={(step) => moveBy(index, step)}
           />
