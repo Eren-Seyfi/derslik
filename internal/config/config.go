@@ -1,0 +1,137 @@
+// Package config resolves the role, the data directory and the command line.
+package config
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+)
+
+type Role string
+
+const (
+	RoleStudent Role = "student"
+	RoleTeacher Role = "teacher"
+)
+
+func (r Role) Valid() bool { return r == RoleStudent || r == RoleTeacher }
+
+// Version is the application version shown to the other side.
+var Version = "0.2.0"
+
+type Options struct {
+	Role    Role
+	DataDir string
+	Pair    bool
+}
+
+// StudentDir and TeacherDir are separate so each can carry its own permissions.
+func (o Options) StudentDir() string { return filepath.Join(o.DataDir, "student") }
+func (o Options) TeacherDir() string { return filepath.Join(o.DataDir, "teacher") }
+
+// Parse reads the command line and, unless a development build overrides it,
+// the role file written by the installer.
+func Parse(args []string) (Options, error) {
+	var o Options
+	for _, arg := range args {
+		name, value, _ := strings.Cut(strings.TrimLeft(arg, "-"), "=")
+		switch name {
+		case "pair":
+			o.Pair = true
+		case "role", "data-dir":
+			if !DevBuild {
+				return o, fmt.Errorf("--%s yalnızca geliştirme sürümünde kullanılabilir", name)
+			}
+			if name == "role" {
+				o.Role = Role(value)
+			} else {
+				o.DataDir = value
+			}
+		default:
+			return o, fmt.Errorf("bilinmeyen parametre: %s", arg)
+		}
+	}
+	if o.DataDir == "" {
+		dir, err := defaultDataDir()
+		if err != nil {
+			return o, fmt.Errorf("veri klasörü bulunamadı: %w", err)
+		}
+		o.DataDir = dir
+	}
+	abs, err := filepath.Abs(o.DataDir)
+	if err != nil {
+		return o, err
+	}
+	o.DataDir = abs
+	if o.Role == "" {
+		if o.Role, err = readRole(filepath.Join(o.DataDir, "role.json")); err != nil {
+			return o, err
+		}
+	}
+	if !o.Role.Valid() {
+		return o, fmt.Errorf("geçersiz rol: %q", o.Role)
+	}
+	if o.Pair && o.Role != RoleStudent {
+		return o, errors.New("--pair yalnızca öğrenci bilgisayarında kullanılabilir")
+	}
+	return o, nil
+}
+
+func readRole(path string) (Role, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return "", fmt.Errorf("rol dosyası okunamadı, programı yeniden kurun: %w", err)
+	}
+	var f struct {
+		Role Role `json:"role"`
+	}
+	if err := json.Unmarshal(data, &f); err != nil {
+		return "", fmt.Errorf("rol dosyası bozuk, programı yeniden kurun: %w", err)
+	}
+	return f.Role, nil
+}
+
+// WriteFileAtomic replaces path in one step, so a crash never leaves half a file.
+func WriteFileAtomic(path string, data []byte) error {
+	tmp, err := os.CreateTemp(filepath.Dir(path), ".tmp-*") // created 0600
+	if err != nil {
+		return err
+	}
+	defer os.Remove(tmp.Name())
+	if _, err := tmp.Write(data); err != nil {
+		tmp.Close()
+		return err
+	}
+	if err := tmp.Sync(); err != nil {
+		tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	return os.Rename(tmp.Name(), path)
+}
+
+// WriteJSON writes v with WriteFileAtomic.
+func WriteJSON(path string, v any) error {
+	data, err := json.MarshalIndent(v, "", "  ")
+	if err != nil {
+		return err
+	}
+	return WriteFileAtomic(path, data)
+}
+
+// ReadJSON reads a file written by WriteJSON.
+func ReadJSON(path string, v any) error {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	if err := json.Unmarshal(data, v); err != nil {
+		return fmt.Errorf("%s bozuk: %w", filepath.Base(path), err)
+	}
+	return nil
+}

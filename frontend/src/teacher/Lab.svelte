@@ -1,0 +1,183 @@
+<script lang="ts">
+  import { onMount } from "svelte";
+  import { Service, type DeviceView } from "../../bindings/derslik/internal/teacher";
+  import AddDevice from "./AddDevice.svelte";
+  import type { Classroom } from "./classroom.svelte";
+  import DeviceTile from "./DeviceTile.svelte";
+  import RemoveDevice from "./RemoveDevice.svelte";
+
+  let { room, devices, lesson }: { room: Classroom; devices: DeviceView[]; lesson: boolean } = $props();
+
+  let adding = $state(false);
+  let removing = $state.raw<DeviceView>();
+  let busy = $state(false);
+  let now = $state(Date.now());
+
+  // While dragging, the grid shows the order the drop would save. Saving hands
+  // control back to the order that comes from Go.
+  let dragged = $state("");
+  let draft = $state.raw<string[]>();
+  const shown = $derived(
+    draft ? draft.flatMap((id) => devices.find((d) => d.id === id) ?? []) : devices,
+  );
+
+  const online = $derived(devices.filter((d) => d.status !== "offline" && d.status !== "update").length);
+  const clock = $derived.by(() => {
+    const s = Math.max(0, Math.floor((now - room.lessonStart) / 1000));
+    const mm = String(Math.floor(s / 60) % 60).padStart(2, "0");
+    const ss = String(s % 60).padStart(2, "0");
+    return s >= 3600 ? `${Math.floor(s / 3600)}:${mm}:${ss}` : `${mm}:${ss}`;
+  });
+
+  onMount(() => {
+    const timer = setInterval(() => (now = Date.now()), 1000);
+    return () => clearInterval(timer);
+  });
+
+  async function toggleLesson() {
+    busy = true;
+    await room.run(() => (lesson ? Service.StopLesson() : Service.StartLesson()));
+    now = Date.now();
+    busy = false;
+  }
+
+  async function remove() {
+    const id = removing?.id; // read before closing the dialog clears it
+    removing = undefined;
+    if (id) await room.run(() => Service.RemoveDevice(id));
+  }
+
+  function moved(id: string, to: number): string[] {
+    const ids = shown.map((d) => d.id).filter((other) => other !== id);
+    ids.splice(to, 0, id);
+    return ids;
+  }
+
+  async function save(ids: string[]) {
+    draft = ids;
+    await room.run(() => Service.ReorderDevices(ids));
+    draft = undefined;
+  }
+
+  function dragOver(event: DragEvent, index: number) {
+    if (!dragged) return;
+    event.preventDefault();
+    if (shown[index]?.id !== dragged) draft = moved(dragged, index);
+  }
+
+  async function drop(event: DragEvent) {
+    event.preventDefault();
+    dragged = "";
+    if (draft) await save(draft);
+  }
+
+  function dragEnd() {
+    if (dragged) draft = undefined; // dropped outside the grid
+    dragged = "";
+  }
+
+  function moveBy(index: number, step: number) {
+    const to = index + step;
+    if (to >= 0 && to < shown.length) void save(moved(shown[index]!.id, to));
+  }
+</script>
+
+<div class="lab">
+  <header class={{ lesson }}>
+    <div>
+      <h1>{#if lesson}Ders sürüyor <time>{clock}</time>{:else}Ders başlamadı{/if}</h1>
+      <p>
+        {#if devices.length > 0}{devices.length} bilgisayardan {online} tanesi bağlı.{/if}
+        {lesson ? "Bağlı ekranlar izleniyor." : "Ekranlar izlenmiyor."}
+      </p>
+    </div>
+    <button class="quiet" onclick={() => (adding = true)}>Cihaz ekle</button>
+    <button class="lesson-button" onclick={toggleLesson} disabled={busy || (!lesson && devices.length === 0)}>
+      {lesson ? "Dersi bitir" : "Dersi başlat"}
+    </button>
+  </header>
+
+  {#if room.error}
+    <div class="problem" role="alert">
+      <p class="error">{room.error}</p>
+      <button onclick={() => (room.error = "")}>Kapat</button>
+    </div>
+  {/if}
+
+  {#if devices.length === 0}
+    <section class="empty">
+      <h2>Henüz öğrenci bilgisayarı yok</h2>
+      <p>Öğrenci bilgisayarında eşleştirme ekranını açın, görünen kodu buraya girin.</p>
+      <button class="primary" onclick={() => (adding = true)}>Cihaz ekle</button>
+    </section>
+  {:else}
+    <ul ondrop={drop} ondragover={(e) => dragged && e.preventDefault()}>
+      {#each shown as device, index (device.id)}
+        <li
+          draggable="true"
+          class={{ dragged: dragged === device.id }}
+          ondragstart={(e) => {
+            dragged = device.id;
+            e.dataTransfer?.setData("text/plain", device.name);
+          }}
+          ondragover={(e) => dragOver(e, index)}
+          ondragend={dragEnd}
+        >
+          <DeviceTile
+            {device}
+            picture={room.pictures[device.id] ?? 0}
+            onrename={(name) => room.run(() => Service.RenameDevice(device.id, name))}
+            onremove={() => (removing = device)}
+            onmove={(step) => moveBy(index, step)}
+          />
+        </li>
+      {/each}
+    </ul>
+  {/if}
+</div>
+
+{#if adding}
+  <AddDevice onclose={() => (adding = false)} />
+{/if}
+{#if removing}
+  <RemoveDevice name={removing.name} onclose={() => (removing = undefined)} onconfirm={remove} />
+{/if}
+
+<style>
+  .lab { height: 100vh; display: flex; flex-direction: column; }
+  header {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    padding: 1rem 1.5rem;
+    background: var(--board);
+    color: #fff;
+    border-bottom: 5px solid var(--board-deep);
+  }
+  header.lesson { border-bottom-color: var(--chalk); }
+  header div { flex: 1; min-width: 0; }
+  header p { opacity: 0.85; }
+  time { font-variant-numeric: tabular-nums; font-weight: 400; margin-left: 0.4rem; }
+  .quiet { background: transparent; border-color: rgb(255 255 255 / 0.45); color: #fff; }
+  .quiet:hover { border-color: #fff; }
+  .lesson-button { min-width: 8.5rem; border-color: #fff; color: var(--board-deep); font-weight: 650; }
+  .lesson .lesson-button { background: var(--chalk); border-color: var(--chalk); color: var(--ink); }
+
+  .problem { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: 0.6rem 1.5rem; background: #f7e3e0; }
+  .empty { margin: auto; display: grid; justify-items: center; gap: 0.6rem; padding: 2rem; text-align: center; }
+  .empty button { margin-top: 0.5rem; }
+
+  ul {
+    flex: 1;
+    margin: 0;
+    padding: 1.25rem 1.5rem;
+    overflow: auto;
+    list-style: none;
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(13.5rem, 1fr));
+    align-content: start;
+    gap: 1.25rem 1rem;
+  }
+  li { cursor: grab; }
+  li.dragged { opacity: 0.4; }
+</style>

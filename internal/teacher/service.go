@@ -1,0 +1,259 @@
+package teacher
+
+import (
+	"errors"
+	"fmt"
+	"io/fs"
+	"net/http"
+	"os"
+	"path/filepath"
+	"sync"
+	"time"
+
+	"derslik/internal/backoff"
+	"derslik/internal/identity"
+)
+
+// Phase is what the window shows.
+type Phase string
+
+const (
+	PhaseSetup  Phase = "setup"  // no password yet
+	PhaseLocked Phase = "locked" // password needed
+	PhaseOpen   Phase = "open"
+)
+
+// State is everything the window needs; it is fetched again after each change.
+type State struct {
+	Phase         Phase        `json:"phase"`
+	Devices       []DeviceView `json:"devices"`
+	Lesson        bool         `json:"lesson"`
+	LessonSeconds int          `json:"lessonSeconds"`
+}
+
+// Service is the teacher interface's only way into the program.
+type Service struct {
+	cfg ServerConfig
+	now func() time.Time
+
+	login    sync.Mutex // one password attempt at a time
+	failures int
+	retryAt  time.Time
+
+	mu     sync.Mutex
+	server *Server
+}
+
+func NewService(cfg ServerConfig) (*Service, error) {
+	if err := os.MkdirAll(cfg.Dir, 0o700); err != nil {
+		return nil, err
+	}
+	return &Service{cfg: cfg, now: time.Now}, nil
+}
+
+func (s *Service) identityPath() string { return filepath.Join(s.cfg.Dir, "identity.json") }
+
+func (s *Service) open() (*Server, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.server == nil {
+		return nil, errors.New("Önce parolayı girin.")
+	}
+	return s.server, nil
+}
+
+// State never fails: a missing identity file means first use.
+func (s *Service) State() State {
+	srv, err := s.open()
+	if err != nil {
+		phase := PhaseLocked
+		if _, err := os.Stat(s.identityPath()); errors.Is(err, fs.ErrNotExist) {
+			phase = PhaseSetup
+		}
+		return State{Phase: phase, Devices: []DeviceView{}}
+	}
+	st := State{Phase: PhaseOpen, Devices: srv.Devices()}
+	if start, ok := srv.Lesson(); ok {
+		st.Lesson, st.LessonSeconds = true, int(time.Since(start).Seconds())
+	}
+	return st
+}
+
+// SetPassword creates the teacher identity on first use.
+func (s *Service) SetPassword(password string) error {
+	s.login.Lock()
+	defer s.login.Unlock()
+	if _, err := os.Stat(s.identityPath()); !errors.Is(err, fs.ErrNotExist) {
+		return errors.New("Parola zaten belirlenmiş.")
+	}
+	id, err := identity.Generate()
+	if err != nil {
+		return err
+	}
+	// Devices of a lost identity would never connect again; keep the old list
+	// aside instead of showing it.
+	devices := filepath.Join(s.cfg.Dir, "devices.json")
+	if err := os.Rename(devices, devices+".old"); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	if err := identity.SaveVault(s.identityPath(), id, password); err != nil {
+		if errors.Is(err, identity.ErrWeakPassword) {
+			return fmt.Errorf("Parola en az %d karakter olmalı.", identity.MinPassword)
+		}
+		return err
+	}
+	return s.start(id)
+}
+
+// Unlock opens the identity. Wrong passwords make the next try wait longer.
+func (s *Service) Unlock(password string) error {
+	s.login.Lock()
+	defer s.login.Unlock()
+	if _, err := s.open(); err == nil {
+		return nil
+	}
+	if wait := s.retryAt.Sub(s.now()); wait > 0 {
+		return fmt.Errorf("Çok fazla hatalı deneme. %d saniye sonra yeniden deneyin.", int((wait+time.Second-1)/time.Second))
+	}
+	id, err := identity.OpenVault(s.identityPath(), password)
+	if errors.Is(err, identity.ErrWrongPassword) {
+		s.failures++
+		s.retryAt = s.now().Add(backoff.Delay(s.failures))
+		return errors.New("Parola yanlış.")
+	}
+	if err != nil {
+		return fmt.Errorf("Öğretmen kimliği açılamadı. (%w)", err)
+	}
+	s.failures = 0
+	return s.start(id)
+}
+
+func (s *Service) start(id *identity.Identity) error {
+	store, err := OpenStore(s.cfg.Dir)
+	if err != nil {
+		return fmt.Errorf("Cihaz listesi okunamadı. (%w)", err)
+	}
+	srv, err := Start(s.cfg, id, store)
+	if err != nil {
+		return err
+	}
+	s.mu.Lock()
+	s.server = srv
+	s.mu.Unlock()
+	s.cfg.OnChange()
+	return nil
+}
+
+func (s *Service) StartLesson() error {
+	srv, err := s.open()
+	if err != nil {
+		return err
+	}
+	return srv.StartLesson()
+}
+
+func (s *Service) StopLesson() error {
+	srv, err := s.open()
+	if err != nil {
+		return err
+	}
+	srv.StopLesson()
+	return nil
+}
+
+func (s *Service) OpenAdding() error {
+	srv, err := s.open()
+	if err != nil {
+		return err
+	}
+	return srv.OpenAdding()
+}
+
+func (s *Service) CloseAdding() error {
+	srv, err := s.open()
+	if err != nil {
+		return err
+	}
+	srv.CloseAdding()
+	return nil
+}
+
+func (s *Service) AddDevice(code string) (AddResult, error) {
+	srv, err := s.open()
+	if err != nil {
+		return AddResult{}, err
+	}
+	return srv.AddDevice(code)
+}
+
+func (s *Service) ChooseDevice(id string) (AddResult, error) {
+	srv, err := s.open()
+	if err != nil {
+		return AddResult{}, err
+	}
+	return srv.ChooseDevice(id)
+}
+
+func (s *Service) RenameDevice(id, name string) error {
+	return s.edit(id, func(srv *Server, fp identity.Fingerprint) error { return srv.store.Rename(fp, name) })
+}
+
+func (s *Service) RemoveDevice(id string) error {
+	return s.edit(id, func(srv *Server, fp identity.Fingerprint) error { return srv.Remove(fp) })
+}
+
+func (s *Service) edit(id string, f func(*Server, identity.Fingerprint) error) error {
+	srv, err := s.open()
+	if err != nil {
+		return err
+	}
+	fp, err := identity.ParseFingerprint(id)
+	if err != nil {
+		return ErrUnknownDevice
+	}
+	defer s.cfg.OnChange()
+	return f(srv, fp)
+}
+
+// ReorderDevices saves the grid order after a drag.
+func (s *Service) ReorderDevices(ids []string) error {
+	srv, err := s.open()
+	if err != nil {
+		return err
+	}
+	order := make([]identity.Fingerprint, len(ids))
+	for i, id := range ids {
+		if order[i], err = identity.ParseFingerprint(id); err != nil {
+			return ErrBadOrder
+		}
+	}
+	defer s.cfg.OnChange()
+	return srv.store.Reorder(order)
+}
+
+// Close runs when the application exits.
+//
+//wails:ignore
+func (s *Service) Close() {
+	if srv, err := s.open(); err == nil {
+		srv.Close()
+	}
+}
+
+// FrameHandler serves pictures to the window and passes on everything else.
+//
+//wails:ignore
+func (s *Service) FrameHandler(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if len(r.URL.Path) <= len(FramesPath) || r.URL.Path[:len(FramesPath)] != FramesPath {
+			next.ServeHTTP(w, r)
+			return
+		}
+		srv, err := s.open()
+		if err != nil {
+			http.Error(w, "", http.StatusNotFound)
+			return
+		}
+		srv.ServeFrame(w, r)
+	})
+}

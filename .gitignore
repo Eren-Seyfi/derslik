@@ -1,0 +1,8 @@
+/bin/
+/frontend/node_modules/
+/frontend/dist/*
+!/frontend/dist/.gitkeep
+/.devdata/
+*.syso
+*.log
+/frontend/bindings/

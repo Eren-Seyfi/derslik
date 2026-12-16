@@ -1,0 +1,268 @@
+package student
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"net/netip"
+	"strings"
+	"time"
+
+	"github.com/coder/websocket"
+
+	"derslik/internal/backoff"
+	"derslik/internal/capture"
+	"derslik/internal/config"
+	"derslik/internal/discovery"
+	"derslik/internal/identity"
+	"derslik/internal/netguard"
+	"derslik/internal/protocol"
+	"derslik/internal/transport"
+)
+
+type Status string
+
+const (
+	StatusUnpaired  Status = "unpaired"
+	StatusSearching Status = "searching"
+	StatusConnected Status = "connected"
+	StatusWatched   Status = "watched"
+	StatusRejected  Status = "rejected"
+	StatusUpdate    Status = "update"
+)
+
+var (
+	errRejected = errors.New("öğretmen bu bilgisayarı tanımıyor")
+	errUpdate   = errors.New("sürümler farklı")
+	errNotFound = errors.New("öğretmen bulunamadı")
+)
+
+// Agent keeps the student connected to its teacher.
+type Agent struct {
+	Store     Store
+	Hostname  string
+	Policy    netguard.Policy
+	Seeker    discovery.Seeker
+	Capturer  capture.Capturer
+	Indicator Indicator
+	Log       *slog.Logger
+	OnStatus  func(Status)
+
+	// RecheckPairing is how often the pairing file is checked for changes.
+	RecheckPairing time.Duration
+	// LongWait follows a rejection or a version mismatch.
+	LongWait time.Duration
+	Wait     func(failures int) time.Duration
+}
+
+// NewAgent fills in the production settings.
+func NewAgent(store Store, hostname string, c capture.Capturer, ind Indicator, log *slog.Logger) *Agent {
+	policy := netguard.Default()
+	return &Agent{
+		Store: store, Hostname: hostname, Policy: policy, Capturer: c, Indicator: ind, Log: log,
+		Seeker:         discovery.Seeker{Port: netguard.UDPPort, Policy: policy},
+		OnStatus:       func(Status) {},
+		RecheckPairing: 10 * time.Second,
+		LongWait:       5 * time.Minute,
+		Wait:           backoff.Reconnect,
+	}
+}
+
+// Run works until ctx ends. A changed pairing file restarts it at once.
+func (a *Agent) Run(ctx context.Context) {
+	failures := 0
+	for ctx.Err() == nil {
+		round, cancel := context.WithCancel(ctx)
+		go a.cancelOnNewPairing(round, cancel)
+		wait := a.round(round, &failures)
+		sleep(round, wait)
+		if round.Err() != nil {
+			failures = 0
+		}
+		cancel()
+	}
+}
+
+func (a *Agent) cancelOnNewPairing(ctx context.Context, cancel func()) {
+	start := a.Store.stamp()
+	for sleep(ctx, a.RecheckPairing) {
+		if a.Store.stamp() != start {
+			cancel()
+			return
+		}
+	}
+}
+
+// round makes one connection and returns how long to wait before the next.
+func (a *Agent) round(ctx context.Context, failures *int) time.Duration {
+	rec, err := a.Store.Pairing()
+	if err != nil || rec == nil {
+		a.logError("eşleşme okunamadı", err)
+		a.OnStatus(StatusUnpaired)
+		return a.RecheckPairing
+	}
+	id, err := a.Store.Identity()
+	if err != nil {
+		a.logError("kimlik okunamadı", err)
+		a.OnStatus(StatusUnpaired)
+		return a.RecheckPairing
+	}
+	a.OnStatus(StatusSearching)
+	conn, err := a.connect(ctx, id, rec)
+	if err == nil {
+		*failures = 0
+		err = a.session(ctx, conn)
+	}
+	switch {
+	case errors.Is(err, errRejected):
+		a.logError("bağlantı durdu", err)
+		a.OnStatus(StatusRejected)
+		return a.LongWait
+	case errors.Is(err, errUpdate):
+		a.logError("bağlantı durdu", err)
+		a.OnStatus(StatusUpdate)
+		return a.LongWait
+	}
+	if ctx.Err() == nil {
+		a.OnStatus(StatusSearching)
+	}
+	*failures++
+	return a.Wait(*failures)
+}
+
+func (a *Agent) logError(msg string, err error) {
+	if err != nil {
+		a.Log.Warn(msg, "hata", err)
+	}
+}
+
+// connect finds and dials the teacher. Everybody may answer a broadcast, so
+// each answer is tried until one proves to be our teacher.
+func (a *Agent) connect(ctx context.Context, id *identity.Identity, rec *Record) (*transport.Conn, error) {
+	cfg, err := identity.SessionClient(id, rec.Teacher)
+	if err != nil {
+		return nil, err
+	}
+	dial := func(addr netip.AddrPort) (*transport.Conn, error) {
+		c, _, err := transport.Dial(ctx, addr, cfg, a.Policy, protocol.FromTeacher)
+		if err != nil && strings.Contains(err.Error(), "remote error: tls:") {
+			// The teacher proved its identity and then refused ours.
+			return nil, errRejected
+		}
+		return c, err
+	}
+	if rec.Address.IsValid() {
+		return dial(netip.AddrPortFrom(rec.Address, netguard.SessionPort))
+	}
+
+	sctx, stop := context.WithTimeout(ctx, 5*time.Second)
+	defer stop()
+	answers := make(chan netip.AddrPort, 8)
+	go a.Seeker.Seek(sctx, discovery.Query{Teacher: rec.Teacher}, time.Second, func(addr netip.AddrPort) {
+		select {
+		case answers <- addr:
+		default:
+		}
+	})
+	last := errNotFound
+	tried := map[netip.AddrPort]bool{}
+	for {
+		select {
+		case <-sctx.Done():
+			return nil, last
+		case addr := <-answers:
+			if tried[addr] {
+				continue
+			}
+			tried[addr] = true
+			c, err := dial(addr)
+			if err == nil || errors.Is(err, errRejected) {
+				return c, err
+			}
+			a.Log.Info("bağlanılamadı", "adres", addr, "hata", err)
+			last = err
+		}
+	}
+}
+
+// session serves one teacher connection until it ends.
+func (a *Agent) session(ctx context.Context, c *transport.Conn) error {
+	defer c.CloseNow()
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	if err := c.Send(ctx, protocol.Hello{Protocol: protocol.Version, AppVersion: config.Version, Hostname: a.Hostname}); err != nil {
+		return sessionError(err)
+	}
+	welcome, err := transport.RecvMessage[protocol.Welcome](ctx, c)
+	if err != nil {
+		return sessionError(err)
+	}
+	if welcome.Protocol != protocol.Version {
+		return errUpdate
+	}
+	go func() {
+		c.KeepAlive(ctx)
+		cancel()
+	}()
+	a.OnStatus(StatusConnected)
+	a.Log.Info("öğretmene bağlanıldı")
+
+	// One watch at a time: stop waits for the indicator to go away before the
+	// next watch may show it again.
+	var active uint32
+	stop := func() {}
+	defer func() { stop() }()
+	for {
+		m, _, err := c.Recv(ctx)
+		if err != nil {
+			return sessionError(err)
+		}
+		switch m := m.(type) {
+		case protocol.WatchStart:
+			stop()
+			active = m.WatchID
+			stop = a.startWatch(ctx, c, m)
+		case protocol.WatchStop:
+			if m.WatchID == active {
+				stop()
+				stop = func() {}
+			}
+		}
+	}
+}
+
+func (a *Agent) startWatch(ctx context.Context, c frameConn, m protocol.WatchStart) (stop func()) {
+	ctx, cancel := context.WithCancel(ctx)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		watch{c, a.Capturer, a.Indicator, a.Log, m, func() { a.OnStatus(StatusWatched) }}.run(ctx)
+		a.OnStatus(StatusConnected)
+	}()
+	return func() {
+		cancel()
+		<-done
+	}
+}
+
+func sessionError(err error) error {
+	if websocket.CloseStatus(err) == transport.CloseUpdateRequired {
+		return errUpdate
+	}
+	if strings.Contains(err.Error(), "remote error: tls:") {
+		return errRejected
+	}
+	return err
+}
+
+// sleep reports false if ctx ended first.
+func sleep(ctx context.Context, d time.Duration) bool {
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-ctx.Done():
+		return false
+	case <-t.C:
+		return true
+	}
+}

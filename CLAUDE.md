@@ -1,0 +1,52 @@
+# Sınıf Yönetim Yazılımı
+
+Okul laboratuvarı için yerel ağda çalışan sınıf yönetimi. Geliştirme Linux'ta, hedef Windows 10/11 amd64. Go + Wails v3.1.0 + Svelte 5. Arayüz metinleri Türkçe, kod adları İngilizce. Modül adı `derslik`, program `sinif.exe`.
+
+**Durum:** Aşama 1 ve 2 kodlandı. Gerçek Windows'ta henüz denenmedi. Aşama 3 (büyütme ve kontrol) kullanıcının onayını bekliyor.
+
+Her aşamanın sonunda dur; sonrakine yalnızca onayla geç. Ayrıntılar: `docs/superpowers/specs/2026-12-16-asama-1-design.md` (en üstteki "Yapılan hali" bölümü önceliklidir).
+
+## Komutlar
+
+```
+make dev                  arayüz + Linux geliştirme programı (bin/sinif-dev)
+make dev-teacher          öğretmen, veriler .devdata/ogretmen
+make dev-pair PC=pc1      eşleştirme ekranı
+make dev-student PC=pc1   öğrenci
+make test                 go vet + go test -race (CGO yalnızca burada ve Linux programında)
+make windows              CGO'suz bin/sinif.exe
+make check                test + windows
+```
+
+`--role`, `--data-dir`, sahte ekran ve loopback yalnızca `sinifdev` etiketinde açıktır. Windows denemesi: `scripts/windows-test-setup.ps1` (UTF-8 BOM'lu kalmalı, yoksa PowerShell 5.1 Türkçe metni bozar).
+
+## Kurallar
+
+- Yeni bağımlılık eklemeden önce nedenini söyle ve onay al. Kendi kriptografini yazma.
+- Wails v3 API'sini ezberden yazma; modül önbelleğindeki kaynağı oku.
+- `student` ve `teacher` birbirini import etmez. Ekran ve girdi yalnızca interface üzerinden kullanılır.
+- `InsecureSkipVerify` yalnızca `internal/identity/tls.go` içinde, `VerifyConnection` ile. Bir test bunu denetler.
+- PAKE kütüphanesi yalnızca `internal/pairing/pake.go` içinde import edilir.
+- Kodun son 4 karakteri ağa, loga, diske veya hash olarak yazılmaz (`Secret` türü).
+- Gösterge görünmüyorsa kare üretilmez ve gönderilmez. Gizli izleme, tuş kaydı, antivirüs atlatma, süreç gizleme eklenmez.
+- Ekran görüntüsü diske yazılmaz. Audit logu yazılamazsa izleme başlamaz.
+- Parola girilmeden öğretmen hiçbir port açmaz.
+- Özel anahtar ve `.devdata/` repoya girmez.
+
+## Kararlar
+
+- Öğrenci UDP yayını yapar, öğretmen yanıtlar; öğrencide port açılmaz. Öğretmende UDP 47600, TCP 47601 (oturum), TCP 47602 (eşleştirme, yalnızca "Cihaz ekle" açıkken).
+- Kimlik = Ed25519 sertifikanın SHA-256 parmak izi. Yalnızca TLS 1.3; sertifika tarihi denetlenmez.
+- PAKE: `the-sarge/cpace`. İki parmak izine ve TLS oturumuna bağlıdır. Deneme, yanıt gönderilmeden önce hatalı sayılır.
+- Yalnızca IPv4 özel ve link-local adresler.
+- Öğretmen verisi o bilgisayardaki tüm Windows hesaplarınca ortak kullanılır; anahtar Argon2id ile parolalıdır. Öğrenci anahtarı DPAPI makine kapsamıyla korunur.
+- Izgara 320x180, 1 FPS, yalnızca birincil ekran. Wails Windows'ta akış yanıtı veremediği için arayüz her kareyi `/frames/<id>?s=<sıra>` ile ister.
+
+## Bilinen sınırlar
+
+- Öğrenci kendi bilgisayarının anahtarını okuyabilir. Bu anahtar yalnızca o bilgisayar adına öğretmene bağlanmaya yarar; başka bilgisayarı izleme veya kontrol yetkisi vermez.
+- Öğretmen bilgisayarındaki standart bir kullanıcı öğretmen dosyalarını silebilir veya bozabilir. Özel anahtarı parolasız okuyamaz.
+- Öğrenci programı Görev Yöneticisi'nden kapatabilir; izleme de onunla biter.
+- Aynı ağdaki biri `--pair` açıkken hatalı denemelerle kodu yeniletebilir. Geciktirir, yetki vermez.
+- PAKE kütüphanesinin bağımsız denetimi bulunamadı.
+- UAC ve kilit ekranı izlenemez.

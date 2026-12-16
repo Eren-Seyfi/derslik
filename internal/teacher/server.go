@@ -1,0 +1,500 @@
+package teacher
+
+import (
+	"context"
+	"crypto/tls"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net"
+	"net/http"
+	"net/netip"
+	"strings"
+	"sync"
+	"time"
+
+	"derslik/internal/discovery"
+	"derslik/internal/identity"
+	"derslik/internal/netguard"
+	"derslik/internal/protocol"
+	"derslik/internal/transport"
+)
+
+// Status of a device in the grid.
+type Status string
+
+const (
+	StatusOffline  Status = "offline"
+	StatusOnline   Status = "online"
+	StatusStarting Status = "starting"
+	StatusWatching Status = "watching"
+	StatusUpdate   Status = "update"
+	StatusProblem  Status = "problem"
+)
+
+// Grid settings from the project brief.
+const (
+	gridWidth  = 320
+	gridHeight = 180
+	gridFPS    = 1
+)
+
+// retryWatch is the pause before asking again after a student refused a watch.
+const retryWatch = 10 * time.Second
+
+// Ports the teacher listens on; zero picks a free one (tests).
+type Ports struct{ UDP, Session, Pairing int }
+
+var DefaultPorts = Ports{netguard.UDPPort, netguard.SessionPort, netguard.PairingPort}
+
+// ServerConfig is what Start needs besides the identity.
+type ServerConfig struct {
+	Dir      string
+	Hostname string
+	Host     string // listen address; empty means all
+	Ports    Ports
+	Policy   netguard.Policy
+	Log      *slog.Logger
+	OnChange func()                      // something in State changed
+	OnFrame  func(id string, seq uint32) // a new picture is ready
+}
+
+// Server exists only while the teacher is logged in.
+type Server struct {
+	cfg   ServerConfig
+	id    *identity.Identity
+	store *Store
+	audit *audit
+
+	ctx    context.Context
+	cancel context.CancelFunc
+	udp    *net.UDPConn
+	ln     net.Listener
+
+	mu       sync.Mutex
+	sessions map[identity.Fingerprint]*session
+	outdated map[identity.Fingerprint]bool
+	lesson   time.Time // zero while no lesson runs
+	adding   *addition // see adding.go
+}
+
+// session is one connected student. Fields below mu belong to Server.mu.
+type session struct {
+	fp     identity.Fingerprint
+	conn   *transport.Conn
+	cancel context.CancelFunc
+	out    chan protocol.Message
+
+	watchID  uint32 // last requested watch
+	asked    bool
+	watching bool
+	problem  bool
+	retryAt  time.Time
+	frame    []byte
+	seq      uint32
+}
+
+// Start opens the ports. Without an unlocked identity there is no Server, and
+// so no connection of any kind.
+func Start(cfg ServerConfig, id *identity.Identity, store *Store) (*Server, error) {
+	a, err := openAudit(cfg.Dir)
+	if err != nil {
+		return nil, err
+	}
+	s := &Server{cfg: cfg, id: id, store: store, audit: a,
+		sessions: map[identity.Fingerprint]*session{}, outdated: map[identity.Fingerprint]bool{}}
+	tlsCfg, err := identity.SessionServer(id, store.Has)
+	if err != nil {
+		return nil, err
+	}
+	if s.ln, err = s.listen(cfg.Ports.Session); err != nil {
+		return nil, err
+	}
+	s.udp, err = net.ListenUDP("udp4", &net.UDPAddr{IP: net.ParseIP(cfg.Host), Port: cfg.Ports.UDP})
+	if err != nil {
+		s.ln.Close()
+		return nil, portError(err)
+	}
+	s.ctx, s.cancel = context.WithCancel(context.Background())
+	go discovery.Responder{Conn: s.udp, Policy: cfg.Policy, Answer: s.answer}.Run()
+	go func() {
+		if err := transport.Serve(s.ln, tlsCfg, cfg.Policy, protocol.FromStudent, s.serve); err != nil {
+			cfg.Log.Error("oturum portu kapandı", "hata", err)
+		}
+	}()
+	go s.keepWatching()
+	return s, nil
+}
+
+func (s *Server) listen(port int) (net.Listener, error) {
+	ln, err := net.Listen("tcp4", fmt.Sprintf("%s:%d", s.cfg.Host, port))
+	if err != nil {
+		return nil, portError(err)
+	}
+	return ln, nil
+}
+
+func portError(err error) error {
+	return fmt.Errorf("Ağ bağlantısı açılamadı. Uygulama bu bilgisayarda başka bir Windows oturumunda açık olabilir. (%w)", err)
+}
+
+// Close ends the lesson and drops every connection.
+func (s *Server) Close() {
+	s.StopLesson()
+	s.CloseAdding()
+	s.cancel()
+	s.ln.Close()
+	s.udp.Close()
+}
+
+func (s *Server) answer(q discovery.Query) (uint16, bool) {
+	if q.PairPrefix != "" {
+		return s.offerPairing(q.PairPrefix)
+	}
+	return uint16(s.ln.Addr().(*net.TCPAddr).Port), q.Teacher == s.id.Fingerprint()
+}
+
+// serve runs one student connection from handshake to disconnect.
+func (s *Server) serve(ctx context.Context, c *transport.Conn, cs *tls.ConnectionState, from netip.Addr) {
+	peer, err := identity.Verified(cs, s.store.Has)
+	if err != nil {
+		return
+	}
+	hctx, hcancel := context.WithTimeout(ctx, 5*time.Second)
+	hello, err := transport.RecvMessage[protocol.Hello](hctx, c)
+	hcancel()
+	if err != nil {
+		return
+	}
+	outdated := hello.Protocol != protocol.Version
+	s.mu.Lock()
+	s.outdated[peer.Fingerprint] = outdated
+	s.mu.Unlock()
+	if outdated {
+		s.cfg.Log.Warn("sürüm uyuşmuyor", "cihaz", peer.Fingerprint.Short(), "uygulama", hello.AppVersion)
+		s.cfg.OnChange()
+		c.Close(transport.CloseUpdateRequired, "update")
+		return
+	}
+
+	sess, ctx, ok := s.register(ctx, peer, c)
+	if !ok {
+		return
+	}
+	defer s.unregister(sess)
+	s.cfg.Log.Info("öğrenci bağlandı", "cihaz", peer.Fingerprint.Short(), "adres", from)
+	go s.write(ctx, sess)
+	go func() {
+		c.KeepAlive(ctx)
+		sess.cancel()
+	}()
+	for {
+		m, f, err := c.Recv(ctx)
+		if err != nil {
+			if errors.Is(err, protocol.ErrInvalid) {
+				s.cfg.Log.Warn("geçersiz mesaj, bağlantı kesildi", "cihaz", peer.Fingerprint.Short(), "hata", err)
+			}
+			return
+		}
+		if f != nil {
+			if !s.onFrame(sess, f) {
+				return
+			}
+			continue
+		}
+		switch m := m.(type) {
+		case protocol.WatchStarted:
+			s.onWatchStarted(sess, m.WatchID)
+		case protocol.WatchStopped:
+			s.onWatchStopped(sess, m)
+		default:
+			return
+		}
+	}
+}
+
+// register makes c the only connection of its device.
+func (s *Server) register(ctx context.Context, peer identity.VerifiedPeer, c *transport.Conn) (*session, context.Context, bool) {
+	ctx, cancel := context.WithCancel(ctx)
+	stop := context.AfterFunc(s.ctx, cancel)
+	sess := &session{fp: peer.Fingerprint, conn: c, out: make(chan protocol.Message, 8),
+		cancel: func() { stop(); cancel() }}
+
+	s.mu.Lock()
+	// Removing a device also takes mu, so it cannot slip in between.
+	if !s.store.Has(sess.fp) || s.ctx.Err() != nil {
+		s.mu.Unlock()
+		sess.cancel()
+		return nil, nil, false
+	}
+	if old := s.sessions[sess.fp]; old != nil {
+		s.endWatch(old, "replaced")
+		old.cancel()
+	}
+	s.sessions[sess.fp] = sess
+	s.queue(sess, protocol.Welcome{Protocol: protocol.Version})
+	if !s.lesson.IsZero() {
+		s.askWatch(sess)
+	}
+	s.mu.Unlock()
+	s.cfg.OnChange()
+	return sess, ctx, true
+}
+
+func (s *Server) unregister(sess *session) {
+	sess.cancel()
+	s.mu.Lock()
+	if s.sessions[sess.fp] == sess {
+		s.endWatch(sess, "disconnected")
+		delete(s.sessions, sess.fp)
+	}
+	s.mu.Unlock()
+	s.cfg.OnChange()
+}
+
+// write is the only sender on a session, so one slow student holds up nobody.
+func (s *Server) write(ctx context.Context, sess *session) {
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case m := <-sess.out:
+			if err := sess.conn.Send(ctx, m); err != nil {
+				sess.cancel()
+				return
+			}
+		}
+	}
+}
+
+// The functions from here to onFrame's helpers need s.mu held.
+
+func (s *Server) queue(sess *session, m protocol.Message) {
+	select {
+	case sess.out <- m:
+	default: // the student stopped reading long ago
+		sess.cancel()
+	}
+}
+
+func (s *Server) askWatch(sess *session) {
+	sess.watchID++
+	sess.asked, sess.problem = true, false
+	sess.retryAt = time.Now().Add(retryWatch)
+	s.queue(sess, protocol.WatchStart{WatchID: sess.watchID, MaxWidth: gridWidth, MaxHeight: gridHeight, FPS: gridFPS})
+}
+
+func (s *Server) endWatch(sess *session, reason string) {
+	if sess.watching {
+		s.record(EventWatchStopped, sess.fp, reason)
+	}
+	sess.watching, sess.asked, sess.frame = false, false, nil
+}
+
+func (s *Server) record(event string, fp identity.Fingerprint, reason string) error {
+	d, ok := s.store.Get(fp)
+	if !ok {
+		d = Device{Fingerprint: fp}
+	}
+	err := s.audit.write(event, d, reason)
+	if err != nil {
+		s.cfg.Log.Error("izleme kaydı yazılamadı", "hata", err)
+	}
+	return err
+}
+
+func (s *Server) onWatchStarted(sess *session, id uint32) {
+	s.mu.Lock()
+	if s.lesson.IsZero() || !sess.asked || sess.watching || id != sess.watchID {
+		s.mu.Unlock()
+		return
+	}
+	if s.record(EventWatchStarted, sess.fp, "") != nil {
+		// No watching without a record of it.
+		s.queue(sess, protocol.WatchStop{WatchID: id})
+		sess.asked, sess.problem = false, true
+	} else {
+		sess.watching = true
+	}
+	s.mu.Unlock()
+	s.cfg.OnChange()
+}
+
+func (s *Server) onWatchStopped(sess *session, m protocol.WatchStopped) {
+	s.mu.Lock()
+	if m.WatchID != sess.watchID || !sess.asked {
+		s.mu.Unlock()
+		return
+	}
+	s.endWatch(sess, m.Reason)
+	sess.problem = true
+	sess.retryAt = time.Now().Add(retryWatch)
+	s.mu.Unlock()
+	s.cfg.OnChange()
+}
+
+// onFrame reports false if the student broke the rules.
+func (s *Server) onFrame(sess *session, f *protocol.Frame) bool {
+	s.mu.Lock()
+	if !sess.watching || f.WatchID != sess.watchID { // left over from a stopped watch
+		s.mu.Unlock()
+		return true
+	}
+	if f.Width > gridWidth || f.Height > gridHeight {
+		s.mu.Unlock()
+		return false
+	}
+	sess.frame = f.JPEG
+	sess.seq++
+	id, seq := sess.fp.String(), sess.seq
+	s.mu.Unlock()
+	s.cfg.OnFrame(id, seq)
+	return true
+}
+
+// keepWatching repeats requests that failed or got no answer.
+func (s *Server) keepWatching() {
+	t := time.NewTicker(time.Second)
+	defer t.Stop()
+	for {
+		select {
+		case <-s.ctx.Done():
+			return
+		case now := <-t.C:
+			s.mu.Lock()
+			for _, sess := range s.sessions {
+				if !s.lesson.IsZero() && !sess.watching && now.After(sess.retryAt) {
+					s.askWatch(sess)
+				}
+			}
+			s.mu.Unlock()
+		}
+	}
+}
+
+// StartLesson begins watching every connected student, and later arrivals too.
+func (s *Server) StartLesson() error {
+	s.mu.Lock()
+	defer s.cfg.OnChange()
+	defer s.mu.Unlock()
+	if !s.lesson.IsZero() {
+		return nil
+	}
+	if err := s.audit.write(EventLessonStarted, Device{}, ""); err != nil {
+		return fmt.Errorf("İzleme kaydı yazılamadığı için ders başlatılmadı. (%w)", err)
+	}
+	s.lesson = time.Now()
+	for _, sess := range s.sessions {
+		s.askWatch(sess)
+	}
+	return nil
+}
+
+// StopLesson ends all watching.
+func (s *Server) StopLesson() {
+	s.mu.Lock()
+	defer s.cfg.OnChange()
+	defer s.mu.Unlock()
+	if s.lesson.IsZero() {
+		return
+	}
+	s.lesson = time.Time{}
+	for _, sess := range s.sessions {
+		if sess.asked {
+			s.queue(sess, protocol.WatchStop{WatchID: sess.watchID})
+		}
+		s.endWatch(sess, "lesson_stopped")
+		sess.problem = false
+	}
+	if err := s.audit.write(EventLessonStopped, Device{}, ""); err != nil {
+		s.cfg.Log.Error("izleme kaydı yazılamadı", "hata", err)
+	}
+}
+
+// Remove forgets a device and cuts its connection. The student cannot come
+// back without --pair.
+func (s *Server) Remove(fp identity.Fingerprint) error {
+	s.mu.Lock()
+	d, err := s.store.Remove(fp)
+	if err == nil {
+		if sess := s.sessions[fp]; sess != nil {
+			s.endWatch(sess, "removed")
+			sess.cancel()
+			delete(s.sessions, fp)
+		}
+		delete(s.outdated, fp)
+		s.audit.write(EventRemoved, d, "")
+	}
+	s.mu.Unlock()
+	s.cfg.OnChange()
+	return err
+}
+
+// DeviceView is one tile of the grid.
+type DeviceView struct {
+	ID       string `json:"id"`
+	Name     string `json:"name"`
+	Hostname string `json:"hostname"`
+	Status   Status `json:"status"`
+	Seq      uint32 `json:"seq"` // zero while there is no picture
+}
+
+// Devices returns the grid in its saved order.
+func (s *Server) Devices() []DeviceView {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := []DeviceView{}
+	for _, d := range s.store.List() {
+		v := DeviceView{ID: d.Fingerprint.String(), Name: d.Name, Hostname: d.Hostname, Status: StatusOffline}
+		if s.outdated[d.Fingerprint] {
+			v.Status = StatusUpdate
+		}
+		if sess := s.sessions[d.Fingerprint]; sess != nil {
+			switch {
+			case sess.watching:
+				v.Status = StatusWatching
+				if sess.frame != nil {
+					v.Seq = sess.seq
+				}
+			case sess.problem:
+				v.Status = StatusProblem
+			case sess.asked:
+				v.Status = StatusStarting
+			default:
+				v.Status = StatusOnline
+			}
+		}
+		out = append(out, v)
+	}
+	return out
+}
+
+// Lesson returns when the running lesson started.
+func (s *Server) Lesson() (time.Time, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.lesson, !s.lesson.IsZero()
+}
+
+// FramesPath is where the interface fetches pictures: FramesPath + device id.
+const FramesPath = "/frames/"
+
+// ServeFrame returns the newest picture of one device.
+func (s *Server) ServeFrame(w http.ResponseWriter, r *http.Request) {
+	fp, err := identity.ParseFingerprint(strings.TrimPrefix(r.URL.Path, FramesPath))
+	var jpg []byte
+	if err == nil {
+		s.mu.Lock()
+		if sess := s.sessions[fp]; sess != nil {
+			jpg = sess.frame
+		}
+		s.mu.Unlock()
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	if jpg == nil {
+		http.Error(w, "", http.StatusNotFound)
+		return
+	}
+	w.Header().Set("Content-Type", "image/jpeg")
+	w.Write(jpg)
+}

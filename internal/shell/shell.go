@@ -1,0 +1,99 @@
+// Package shell connects the roles to Wails: windows, tray and bindings.
+package shell
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"fmt"
+	"io"
+	"io/fs"
+	"log/slog"
+	"net/http"
+	"os"
+	"path/filepath"
+
+	"github.com/wailsapp/wails/v3/pkg/application"
+
+	"derslik/internal/config"
+	"derslik/internal/protocol"
+)
+
+// Run starts only the chosen role and blocks until it exits.
+func Run(assets fs.FS, icon, trayIcon []byte, opts config.Options) error {
+	switch {
+	case opts.Pair:
+		return runPair(assets, icon, opts)
+	case opts.Role == config.RoleTeacher:
+		return runTeacher(assets, icon, opts)
+	default:
+		return runStudent(assets, icon, trayIcon, opts)
+	}
+}
+
+func hostname() string {
+	h, _ := os.Hostname()
+	return protocol.CleanName(h, "Bilgisayar")
+}
+
+// baseOptions are shared by all modes. instance makes a second copy in the same
+// Windows session exit; the named mutex behind it is local to the session.
+func baseOptions(assets fs.FS, icon []byte, opts config.Options, instance string, log *slog.Logger, frames application.Middleware) application.Options {
+	if config.DevBuild { // let several data directories run side by side
+		sum := sha256.Sum256([]byte(opts.DataDir))
+		instance += "-" + hex.EncodeToString(sum[:4])
+	}
+	return application.Options{
+		Name:        "Sınıf",
+		Description: "Sınıf yönetimi",
+		Icon:        icon,
+		Logger:      log,
+		LogLevel:    slog.LevelWarn,
+		Assets: application.AssetOptions{
+			Handler:        application.AssetFileServerFS(assets),
+			Middleware:     frames,
+			DisableLogging: true,
+		},
+		SingleInstance: &application.SingleInstanceOptions{UniqueID: "sinif." + instance},
+		Linux:          application.LinuxOptions{ProgramName: "sinif"},
+	}
+}
+
+func passThrough(next http.Handler) http.Handler { return next }
+
+// openLog appends to a file that starts over once it gets large. Codes, keys
+// and pictures are never logged.
+func openLog(path string) *slog.Logger {
+	var out io.Writer = os.Stderr
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err == nil {
+		flags := os.O_CREATE | os.O_WRONLY | os.O_APPEND
+		if fi, err := os.Stat(path); err == nil && fi.Size() > 5<<20 {
+			flags |= os.O_TRUNC
+		}
+		if f, err := os.OpenFile(path, flags, 0o600); err == nil {
+			out = f
+			if config.DevBuild {
+				out = io.MultiWriter(f, os.Stderr)
+			}
+		}
+	}
+	return slog.New(slog.NewTextHandler(out, nil))
+}
+
+// studentLog belongs to the logged-in user, who cannot write to ProgramData.
+func studentLog(opts config.Options) *slog.Logger {
+	if config.DevBuild {
+		return openLog(filepath.Join(opts.DataDir, "student.log"))
+	}
+	dir, err := os.UserCacheDir()
+	if err != nil {
+		return slog.New(slog.DiscardHandler)
+	}
+	return openLog(filepath.Join(dir, "Sinif", "student.log"))
+}
+
+// Fatal shows an error that happened before there was a window.
+func Fatal(err error) {
+	fmt.Fprintln(os.Stderr, err)
+	messageBox(err.Error())
+	os.Exit(1)
+}
