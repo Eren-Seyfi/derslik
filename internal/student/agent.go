@@ -76,7 +76,7 @@ func NewAgent(store Store, hostname string, c capture.Capturer, inj input.Inject
 		Keyboard:       input.NewKeyboard(inj),
 		Seeker:         discovery.Seeker{Port: netguard.UDPPort, Policy: policy},
 		OnStatus:       func(Status) {},
-		RecheckPairing: 10 * time.Second,
+		RecheckPairing: 2 * time.Second,
 		LongWait:       5 * time.Minute,
 		Wait:           backoff.Reconnect,
 		InputTimeout:   inputTimeout,
@@ -174,7 +174,7 @@ func (a *Agent) connect(ctx context.Context, id *identity.Identity, rec *Record)
 	sctx, stop := context.WithTimeout(ctx, searchTime)
 	defer stop()
 	answers := make(chan netip.AddrPort)
-	go a.Seeker.Seek(sctx, discovery.Query{Teacher: rec.Teacher}, time.Second, func(addr netip.AddrPort) {
+	go a.Seeker.Seek(sctx, discovery.Query{Teacher: rec.Teacher}, time.Second, func(addr netip.AddrPort, _ discovery.Reply) {
 		select {
 		case answers <- addr:
 		case <-sctx.Done():

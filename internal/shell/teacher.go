@@ -39,6 +39,7 @@ func runTeacher(assets fs.FS, icon []byte, opts config.Options) error {
 		Screen:   capture.New(),
 		// The class must not see the grid with everybody's screens in it.
 		OnBroadcast: func(on bool) { window.SetContentProtection(on) },
+		Covered:     func() bool { return !window.IsVisible() || hiddenFromCapture(window.NativeWindow()) },
 	})
 	if err != nil {
 		return err

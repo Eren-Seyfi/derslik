@@ -21,6 +21,7 @@ type desk struct {
 	covered   atomic.Bool
 	moving    atomic.Bool
 	broken    atomic.Bool
+	exposed   atomic.Bool // the teacher's window cannot be hidden
 }
 
 func (d *desk) Capture() (*image.RGBA, error) {
@@ -155,6 +156,17 @@ func TestStillScreenIsSentRarely(t *testing.T) {
 	if !p.wall.up() {
 		t.Fatal("hidden while the broadcast runs")
 	}
+
+	// If the teacher's window would be in the picture, nothing is sent.
+	l.screen.exposed.Store(true)
+	time.Sleep(200 * time.Millisecond) // the last picture may be on its way
+	n = p.wall.count()
+	l.shows(p, false)
+	if p.wall.count() != n {
+		t.Fatal("picture sent while the teacher's window was exposed")
+	}
+	l.screen.exposed.Store(false)
+	l.shows(p, true)
 
 	// No pictures: the student gets the screen back until they return.
 	l.screen.broken.Store(true)

@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount, tick } from "svelte";
-  import { Service, type AddResult, type CandidateView } from "../../bindings/derslik/internal/teacher";
+  import { Service, type AddResult, type CandidateView, type NearbyDevice } from "../../bindings/derslik/internal/teacher";
   import Dialog from "../shared/Dialog.svelte";
   import { messageOf } from "../shared/errors";
 
@@ -11,12 +11,57 @@
   let error = $state("");
   let added = $state<string[]>([]);
   let candidates = $state.raw<CandidateView[]>([]);
+  let nearby = $state.raw<NearbyDevice[]>([]);
+  let scanning = $state(true);
   let field: HTMLInputElement;
 
+  const asked = $derived(nearby.find((d) => d.asked));
+  let approved = ""; // the request whose approval has moved the focus already
+
+  // Student computers call every second, so a few seconds show them all.
+  const scanTime = 3000;
+  let scanEnd: ReturnType<typeof setTimeout>;
+  function scan() {
+    scanning = true;
+    clearTimeout(scanEnd);
+    scanEnd = setTimeout(() => (scanning = false), scanTime);
+    void look();
+  }
+
+  async function look() {
+    try {
+      nearby = await Service.Nearby();
+    } catch {
+      return; // the dialog is opening or closing
+    }
+    if (asked?.answer !== "approved") approved = "";
+    else if (approved !== asked.id) {
+      approved = asked.id;
+      field.focus();
+    }
+  }
+
+  async function connect(device: NearbyDevice) {
+    error = "";
+    try {
+      await Service.Connect(device.id);
+    } catch (e) {
+      error = messageOf(e);
+    }
+    await look();
+  }
+
   onMount(() => {
-    field.focus();
-    Service.OpenAdding().catch((e) => (error = messageOf(e)));
-    return () => void Service.CloseAdding().catch(() => {});
+    Service.OpenAdding().then(scan, (e) => {
+      error = messageOf(e);
+      scanning = false;
+    });
+    const timer = setInterval(look, 700);
+    return () => {
+      clearInterval(timer);
+      clearTimeout(scanEnd);
+      void Service.CloseAdding().catch(() => {});
+    };
   });
 
   /** "k7m4" becomes "K7M-4"; the dash is only for reading. */
@@ -61,16 +106,50 @@
   }
 </script>
 
-<Dialog title="Cihaz ekle" {onclose}>
+<Dialog title="Ağdaki cihazlar" {onclose}>
+  <section aria-label="Bulunan bilgisayarlar">
+    {#if nearby.length > 0}
+      <ul>
+        {#each nearby as d (d.id)}
+          <li class={["device", { asked: d.asked }]}>
+            <div>
+              <strong>{d.hostname}</strong> <span class="soft">{d.address}</span>
+              {#if d.asked && !added.includes(d.hostname)}
+                <p role="status" class={{ error: d.answer === "rejected" }}>
+                  {#if d.answer === "approved"}Onaylandı. Öğrenci ekranındaki kodu aşağıya yazın.
+                  {:else if d.answer === "rejected"}Öğrenci ekranında reddedildi. 30 saniye sonra yeniden sorabilirsiniz.
+                  {:else}Öğrenci ekranında onay bekleniyor…{/if}
+                </p>
+              {:else if d.known}
+                <p class="soft">Zaten listenizde.</p>
+              {/if}
+            </div>
+            {#if d.answer !== "approved"}
+              <button class="connect" onclick={() => connect(d)} disabled={busy || (d.asked && d.answer === "")}>
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 15l6-6M10.5 6.5l1.6-1.6a4.6 4.6 0 0 1 6.5 6.5L17 13M13.5 17.5l-1.6 1.6a4.6 4.6 0 0 1-6.5-6.5L7 11" /></svg>
+                Bağlantı kur
+              </button>
+            {/if}
+          </li>
+        {/each}
+      </ul>
+    {:else if added.length > 0}
+      <p>Bekleyen başka bilgisayar yok.</p>
+    {:else if !scanning}
+      <p>Bekleyen bilgisayar bulunamadı. Öğrenci bilgisayarında “Sinif” simgesine çift tıklayın ve iki bilgisayarın aynı ağda olduğunu denetleyin.</p>
+    {/if}
+    <button onclick={scan} disabled={scanning}>{scanning ? "Ağ taranıyor…" : "Yeniden tara"}</button>
+  </section>
+
   <form onsubmit={submit}>
     <label for="code">Öğrenci ekranındaki kod</label>
     <input id="code" value={code} oninput={typed} bind:this={field} readonly={busy}
       placeholder="K7M-4XP" autocomplete="off" spellcheck="false" aria-describedby="add-status" />
     <p id="add-status" role="status" class={{ error }}>
-      {#if busy}Bilgisayar aranıyor…
+      {#if busy}Bağlanılıyor. Öğrenci ekranında Windows izin isterse Evet deyin.
       {:else if error}{error}
       {:else if added.length > 0}{added[0]} eklendi. Sıradaki kodu girebilirsiniz.
-      {:else}Son karakteri girince bilgisayar kendiliğinden eklenir.{/if}
+      {:else}Kod, öğrenci ekranında onaydan sonra görünür.{/if}
     </p>
   </form>
 
@@ -90,12 +169,19 @@
 </Dialog>
 
 <style>
+  section { display: grid; justify-items: start; gap: 0.6rem; margin-top: 0.75rem; padding-bottom: 1rem; border-bottom: 1px solid var(--line); }
+  section ul { width: 100%; max-height: 40vh; overflow: auto; }
+  .device { display: flex; align-items: center; gap: 0.75rem; padding: 0.5rem 0.75rem; border: 1px solid var(--line); border-radius: 6px; background: #fff; }
+  .device.asked { border-color: var(--board); }
+  .device div { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+  .connect { display: flex; align-items: center; gap: 0.4rem; width: auto; white-space: nowrap; }
+  svg { width: 1.2rem; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
   form { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.4rem; margin-top: 0.75rem; }
   label { font-weight: 600; }
   input { width: 100%; min-width: 0; font-size: 2rem; font-weight: 650; letter-spacing: 0.08em; text-align: center; font-variant-numeric: tabular-nums; }
   input::placeholder { color: var(--line); }
   #add-status { min-height: 3rem; }
   ul { margin: 0.5rem 0; padding: 0; list-style: none; display: grid; gap: 0.4rem; }
-  li button { width: 100%; text-align: left; }
+  form + p + ul button { width: 100%; text-align: left; }
   .end { display: flex; justify-content: flex-end; margin-top: 1rem; }
 </style>

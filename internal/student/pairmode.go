@@ -3,6 +3,8 @@ package student
 import (
 	"context"
 	"crypto/tls"
+	"errors"
+	"io/fs"
 	"log/slog"
 	"net/netip"
 	"strings"
@@ -17,11 +19,20 @@ import (
 	"derslik/internal/transport"
 )
 
-// PairState is what the --pair screen shows.
+const (
+	requestFor  = 4 * time.Second  // teachers repeat their request every second
+	rejectQuiet = 30 * time.Second // after "no", nobody may ask again for a while
+)
+
+// PairState is what the pairing window shows.
 type PairState struct {
-	Code        string `json:"code"`
+	Hostname    string `json:"hostname"`
+	Problem     string `json:"problem"` // pairing is impossible, and why
+	Request     string `json:"request"` // name of a teacher asking right now
+	Code        string `json:"code"`    // empty until someone here wants it
 	SecondsLeft int    `json:"secondsLeft"`
 	Failures    int    `json:"failures"`
+	Saving      bool   `json:"saving"` // waiting for the administrator prompt
 	Address     string `json:"address"`
 	CurrentName string `json:"currentName"` // teacher paired before
 	PairedName  string `json:"pairedName"`  // teacher paired just now
@@ -39,100 +50,212 @@ func DefaultNetwork() Network {
 	return Network{p, discovery.Seeker{Port: netguard.UDPPort, Policy: p}, netguard.PairingPort}
 }
 
-// PairMode runs `sinif.exe --pair`.
+// PairMode looks for a new teacher while this computer has none, or while the
+// pairing window is open. It runs without administrator rights; only Save
+// needs them.
 type PairMode struct {
 	store    Store
 	hostname string
 	net      Network
 	log      *slog.Logger
 	issuer   *pairing.Issuer
-	id       *identity.Identity
-	tls      *tls.Config
+	save     func(Record) error
+	onAsked  func()
 
 	mu      sync.Mutex
+	id      *identity.Identity
+	tls     *tls.Config
+	problem string
+	open    bool // the window is on screen
+	shown   bool // the code may be seen and used
 	address netip.Addr
 	current string
 	paired  string
+	saving  bool
 	dialing dialSet
-	done    context.CancelFunc
+	next    context.CancelFunc // starts the next round early
+
+	request   string // id of the teacher's request
+	asker     string
+	askedAt   time.Time
+	answer    discovery.Answer
+	quietTill time.Time
 }
 
-// NewPairMode prepares the data directory, so it needs administrator rights.
-func NewPairMode(store Store, hostname string, net Network, log *slog.Logger) (*PairMode, error) {
-	if err := store.Prepare(); err != nil {
-		return nil, err
-	}
-	id, err := store.CreateIdentity()
-	if err != nil {
-		return nil, err
-	}
-	cfg, err := identity.Pairing(id)
-	if err != nil {
-		return nil, err
-	}
-	p := &PairMode{
-		store: store, hostname: hostname, net: net, log: log, id: id, tls: cfg,
-		issuer: pairing.NewIssuer(time.Now),
-	}
+// NewPairMode prepares pairing. save must store the record permanently. onAsked
+// is called when a teacher asks for approval.
+func NewPairMode(store Store, hostname string, net Network, log *slog.Logger, save func(Record) error, onAsked func()) *PairMode {
+	p := &PairMode{store: store, hostname: hostname, net: net, log: log, save: save, onAsked: onAsked,
+		issuer: pairing.NewIssuer(time.Now), next: func() {}}
 	if rec, err := store.Pairing(); err != nil {
 		log.Warn("eski eşleşme okunamadı", "hata", err)
 	} else if rec != nil {
 		p.current, p.address = rec.TeacherName, rec.Address
 	}
-	return p, nil
+	return p
 }
 
-// Run offers the code until a pairing succeeds or ctx ends.
+// SetOpen says whether the pairing window is on screen. Closing it hides the
+// code again.
+//
+//wails:ignore
+func (p *PairMode) SetOpen(open bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.open = open
+	if open {
+		return
+	}
+	if p.paired != "" {
+		p.current, p.paired = p.paired, ""
+	}
+	p.shown = false
+	p.request, p.asker, p.answer = "", "", discovery.AnswerNone
+}
+
+// ready loads the identity made by setup, and reports whether to look for a
+// teacher now.
+func (p *PairMode) ready() bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.id == nil {
+		id, err := p.store.Identity()
+		if err == nil {
+			p.tls, err = identity.Pairing(id)
+		}
+		if err != nil {
+			if !errors.Is(err, fs.ErrNotExist) {
+				p.log.Warn("kimlik okunamadı", "hata", err)
+			}
+			p.problem = "Kurulum tamamlanmamış. Kurulum klasöründeki Kur.cmd dosyasını yeniden çalıştırın."
+			return false
+		}
+		p.id, p.problem = id, ""
+	}
+	if p.paired != "" || p.saving {
+		return false
+	}
+	if p.open {
+		return true
+	}
+	rec, err := p.store.Pairing()
+	return err == nil && rec == nil
+}
+
+// Run works until ctx ends.
 //
 //wails:ignore
 func (p *PairMode) Run(ctx context.Context) {
-	ctx, cancel := context.WithCancel(ctx)
-	defer cancel()
-	p.mu.Lock()
-	p.done = cancel
-	p.mu.Unlock()
 	for ctx.Err() == nil {
-		p.mu.Lock()
-		addr := p.address
-		p.mu.Unlock()
-		if addr.IsValid() {
-			p.try(ctx, netip.AddrPortFrom(addr, p.net.PairPort))
-			sleep(ctx, 2*time.Second)
+		if !p.ready() {
+			sleep(ctx, 500*time.Millisecond)
 			continue
 		}
-		// Short rounds pick up a replaced code.
+		// Short rounds pick up a replaced code and a new answer.
 		code, _ := p.issuer.Current()
-		sctx, stop := context.WithTimeout(ctx, 2*time.Second)
-		err := p.net.Seeker.Seek(sctx, discovery.Query{PairPrefix: code.Prefix}, time.Second,
-			func(a netip.AddrPort) { p.try(ctx, a) })
+		rctx, stop := context.WithTimeout(ctx, 2*time.Second)
+		p.mu.Lock()
+		p.next = stop
+		q := discovery.Query{PairPrefix: code.Prefix, Student: p.id.Fingerprint(), Hostname: p.hostname, Request: p.request, Answer: p.answer}
+		seeker, addr, shown := p.net.Seeker, p.address, p.shown
+		p.mu.Unlock()
+		if addr.IsValid() {
+			seeker.Targets = func() []netip.Addr { return []netip.Addr{addr} }
+			if shown { // works even where UDP does not
+				p.try(ctx, netip.AddrPortFrom(addr, p.net.PairPort))
+			}
+		}
+		err := seeker.Seek(rctx, q, time.Second, func(a netip.AddrPort, r discovery.Reply) {
+			if r.Request != "" {
+				p.asked(r)
+			} else {
+				p.try(ctx, a)
+			}
+		})
+		failed := err != nil && rctx.Err() == nil
 		stop()
-		if err != nil && sctx.Err() == nil {
+		if failed {
 			sleep(ctx, 2*time.Second)
 		}
 	}
+}
+
+// asked notes a teacher's request. Anyone on the network can send one, so it
+// does nothing but put a question on the screen.
+func (p *PairMode) asked(r discovery.Reply) {
+	p.mu.Lock()
+	now := time.Now()
+	if r.Request == p.request {
+		p.askedAt = now
+		p.mu.Unlock()
+		return
+	}
+	pending := p.request != "" && p.answer == discovery.AnswerNone && now.Sub(p.askedAt) < requestFor
+	if pending || now.Before(p.quietTill) || p.paired != "" || p.saving {
+		p.mu.Unlock()
+		return
+	}
+	p.request, p.asker, p.askedAt, p.answer = r.Request, r.Hostname, now, discovery.AnswerNone
+	if p.shown { // whoever shows the code has agreed already
+		p.answer = discovery.AnswerApproved
+	}
+	p.mu.Unlock()
+	p.log.Info("öğretmen eşleştirme istedi", "ad", r.Hostname)
+	p.onAsked()
+}
+
+// Approve agrees to the request on screen and shows the code.
+func (p *PairMode) Approve() { p.respond(discovery.AnswerApproved) }
+
+// Reject turns the request down.
+func (p *PairMode) Reject() { p.respond(discovery.AnswerRejected) }
+
+func (p *PairMode) respond(a discovery.Answer) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.request == "" || p.answer != discovery.AnswerNone {
+		return
+	}
+	p.answer = a
+	if a == discovery.AnswerApproved {
+		p.shown = true
+	} else {
+		p.quietTill = time.Now().Add(rejectQuiet)
+	}
+	p.next()
+}
+
+// ShowCode shows the code without a request, for teachers who type it directly.
+func (p *PairMode) ShowCode() {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.shown = true
+	p.next()
 }
 
 // try talks to one teacher in the background.
 func (p *PairMode) try(ctx context.Context, addr netip.AddrPort) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if p.paired != "" || !p.dialing.add(addr) {
+	// Nobody can know a code that is not shown, so there is nothing to try.
+	if !p.shown || p.paired != "" || p.saving || !p.dialing.add(addr) {
 		return
 	}
+	id, cfg := p.id, p.tls
 	go func() {
 		defer func() {
 			p.mu.Lock()
 			p.dialing.remove(addr)
 			p.mu.Unlock()
 		}()
-		c, cs, err := transport.Dial(ctx, addr, p.tls, p.net.Policy, protocol.PairFromTeacher)
+		c, cs, err := transport.Dial(ctx, addr, cfg, p.net.Policy, protocol.PairFromTeacher)
 		if err != nil {
 			return // a hand-typed teacher is simply not ready yet
 		}
 		defer c.CloseNow()
 		peer, err := identity.Unverified(cs)
 		if err == nil {
-			err = pairing.Student{Self: p.id.Fingerprint(), Hostname: p.hostname, Issuer: p.issuer, Save: p.save}.Run(ctx, c, peer)
+			err = pairing.Student{Self: id.Fingerprint(), Hostname: p.hostname, Issuer: p.issuer, Save: p.keep}.Run(ctx, c, peer)
 		}
 		if err != nil {
 			p.log.Info("eşleştirme tamamlanmadı", "adres", addr.Addr(), "hata", err)
@@ -140,36 +263,44 @@ func (p *PairMode) try(ctx context.Context, addr netip.AddrPort) {
 		}
 		p.log.Info("eşleştirildi", "öğretmen", peer.Fingerprint.Short())
 		c.Close(1000, "") // waits until the teacher has read the last message
-		p.mu.Lock()
-		p.done()
-		p.mu.Unlock()
 	}()
 }
 
-func (p *PairMode) save(teacher identity.Fingerprint, name string) error {
+// keep stores the proven teacher. It may wait for the administrator prompt.
+func (p *PairMode) keep(teacher identity.Fingerprint, name string) error {
+	p.mu.Lock()
+	p.saving = true
+	rec := Record{Teacher: teacher, TeacherName: name, Address: p.address, PairedAt: time.Now().UTC()}
+	p.mu.Unlock()
+	err := p.save(rec)
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if err := p.store.SavePairing(Record{Teacher: teacher, TeacherName: name, Address: p.address, PairedAt: time.Now().UTC()}); err != nil {
+	p.saving = false
+	if err != nil {
 		p.log.Error("eşleşme kaydedilemedi", "hata", err)
 		return err
 	}
-	p.paired = name
+	p.paired, p.shown = name, false
 	return nil
 }
 
 func (p *PairMode) State() PairState {
-	// The issuer calls save while locked, so never enter it while holding mu.
-	code, expires := p.issuer.Current()
-	failures := p.issuer.Failures()
 	p.mu.Lock()
-	defer p.mu.Unlock()
-	s := PairState{CurrentName: p.current, PairedName: p.paired, Failures: failures}
+	s := PairState{Hostname: p.hostname, Problem: p.problem, CurrentName: p.current, PairedName: p.paired, Saving: p.saving}
 	if p.address.IsValid() {
 		s.Address = p.address.String()
 	}
-	if p.paired == "" {
+	if p.request != "" && p.answer == discovery.AnswerNone && time.Since(p.askedAt) < requestFor {
+		s.Request = p.asker
+	}
+	shown := p.shown && !p.saving
+	p.mu.Unlock()
+	// The issuer calls keep while locked, so never enter it while holding mu.
+	if shown {
+		code, expires := p.issuer.Current()
 		s.Code = code.Display()
 		s.SecondsLeft = max(0, int(time.Until(expires).Seconds()))
+		s.Failures = p.issuer.Failures()
 	}
 	return s
 }
@@ -186,5 +317,6 @@ func (p *PairMode) SetAddress(s string) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.address = addr
+	p.next()
 	return nil
 }

@@ -3,6 +3,7 @@ package teacher
 import (
 	"bytes"
 	"context"
+	"errors"
 	"image"
 	"time"
 
@@ -25,6 +26,8 @@ const (
 	BroadcastOn     Broadcast = "on"
 	BroadcastFailed Broadcast = "failed" // running, but the screen cannot be captured now
 )
+
+var errUncovered = errors.New("öğretmen penceresi yakalamadan gizlenemedi")
 
 type broadcast struct {
 	id     uint32
@@ -105,7 +108,7 @@ func (s *Server) runBroadcast(ctx context.Context, b *broadcast) {
 	defer tick.Stop()
 	for ctx.Err() == nil {
 		now := time.Now()
-		img, err := s.cfg.Screen.Capture()
+		img, err := s.captureCovered()
 		if err == nil && (data == nil || !same(img, last)) {
 			var jpg []byte
 			var w, h int
@@ -138,6 +141,20 @@ func (s *Server) runBroadcast(ctx context.Context, b *broadcast) {
 		case <-tick.C:
 		}
 	}
+}
+
+// captureCovered never returns a picture that may show the teacher's window,
+// because the grid in it has other students' screens. It looks again after the
+// capture: the window may have been opened meanwhile.
+func (s *Server) captureCovered() (*image.RGBA, error) {
+	if !s.cfg.Covered() {
+		return nil, errUncovered
+	}
+	img, err := s.cfg.Screen.Capture()
+	if err == nil && !s.cfg.Covered() {
+		return nil, errUncovered
+	}
+	return img, err
 }
 
 func same(a, b *image.RGBA) bool { return b != nil && a.Rect == b.Rect && bytes.Equal(a.Pix, b.Pix) }

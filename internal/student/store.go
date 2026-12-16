@@ -28,35 +28,13 @@ type Store struct{ Dir string }
 func (s Store) identityPath() string { return filepath.Join(s.Dir, "identity.json") }
 func (s Store) pairingPath() string  { return filepath.Join(s.Dir, "pairing.json") }
 
-// Prepare creates the directory and repairs its permissions. --pair only.
+// Prepare creates the directory and repairs its permissions. Needs administrator rights.
 func (s Store) Prepare() error {
 	return secureDir(s.Dir, s.identityPath(), s.pairingPath())
 }
 
-// CreateLog starts the log of this --pair run. An elevated program must not
-// write where a standard user can place links, so the log lives here instead of
-// in the user's profile. Call Prepare first: whatever was planted under the
-// name before is removed, and O_EXCL refuses to open anything that exists.
-func (s Store) CreateLog() (*os.File, error) {
-	path := filepath.Join(s.Dir, "pair.log")
-	if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return nil, err
-	}
-	return os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
-}
-
-// CreateWebviewDir makes an empty browser data directory for --pair, for the
-// same reason as CreateLog.
-func (s Store) CreateWebviewDir() error {
-	if err := os.RemoveAll(s.WebviewDir()); err != nil {
-		return err
-	}
-	return os.Mkdir(s.WebviewDir(), 0o700)
-}
-
-func (s Store) WebviewDir() string { return filepath.Join(s.Dir, "webview") }
-
-// CreateIdentity loads the identity, making one on the first --pair.
+// CreateIdentity loads the identity, making one if there is none. Needs
+// administrator rights.
 func (s Store) CreateIdentity() (*identity.Identity, error) {
 	id, err := identity.LoadOrCreateMachine(s.identityPath())
 	if err != nil {

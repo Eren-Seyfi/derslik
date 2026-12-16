@@ -19,20 +19,44 @@ import (
 
 const (
 	magic     = "SINIF"
-	maxPacket = 512
+	maxPacket = 1024
 )
 
 const (
 	kindPairSeek    = "pair_seek"
 	kindPairOffer   = "pair_offer"
+	kindPairRequest = "pair_request"
 	kindFindTeacher = "find_teacher"
 	kindTeacherHere = "teacher_here"
 )
 
-// Query is what a student asks: either a code prefix or a known teacher.
+// Query is what a student asks: either for pairing or for a known teacher.
 type Query struct {
 	PairPrefix string
 	Teacher    identity.Fingerprint
+
+	// With PairPrefix only, so that a teacher can list this computer.
+	Student  identity.Fingerprint
+	Hostname string
+	Request  string // id of the teacher's request being answered
+	Answer   Answer
+}
+
+// Answer is what the person at the student computer said to a request.
+type Answer string
+
+const (
+	AnswerNone     Answer = ""
+	AnswerApproved Answer = "approved"
+	AnswerRejected Answer = "rejected"
+)
+
+// Reply is what a teacher says. With a Port it can be dialled. With a Request
+// it asks the person at the student computer for approval.
+type Reply struct {
+	Port     uint16
+	Request  string
+	Hostname string // of the teacher, with Request
 }
 
 type packet struct {
@@ -43,6 +67,19 @@ type packet struct {
 	Prefix   string                `json:"prefix,omitempty"`
 	Teacher  *identity.Fingerprint `json:"teacher,omitempty"`
 	Port     uint16                `json:"port,omitempty"`
+	Student  *identity.Fingerprint `json:"student,omitempty"`
+	Hostname string                `json:"hostname,omitempty"`
+	Request  string                `json:"request,omitempty"`
+	Answer   Answer                `json:"answer,omitempty"`
+}
+
+const requestLen = 26 // of crypto/rand.Text
+
+// valid checks the optional fields.
+func (p packet) valid() bool {
+	return (p.Hostname == "" || protocol.ValidName(p.Hostname)) &&
+		(p.Request == "" || len(p.Request) == requestLen) &&
+		(p.Answer == AnswerNone || p.Answer == AnswerApproved || p.Answer == AnswerRejected)
 }
 
 func parse(b []byte) (packet, bool) {
@@ -50,7 +87,7 @@ func parse(b []byte) (packet, bool) {
 	if len(b) > maxPacket || json.Unmarshal(b, &p) != nil {
 		return p, false
 	}
-	return p, p.Magic == magic && len(p.Nonce) == 16
+	return p, p.Magic == magic && len(p.Nonce) == 16 && p.valid()
 }
 
 func (q Query) packet() packet {
@@ -58,6 +95,10 @@ func (q Query) packet() packet {
 	rand.Read(p.Nonce)
 	if q.PairPrefix != "" {
 		p.Kind, p.Prefix = kindPairSeek, q.PairPrefix
+		p.Hostname, p.Request, p.Answer = q.Hostname, q.Request, q.Answer
+		if !q.Student.IsZero() {
+			p.Student = &q.Student
+		}
 	} else {
 		p.Kind, p.Teacher = kindFindTeacher, &q.Teacher
 	}
@@ -68,8 +109,8 @@ func (q Query) packet() packet {
 type Responder struct {
 	Conn   *net.UDPConn
 	Policy netguard.Policy
-	// Answer returns the TCP port to offer, or false to stay silent.
-	Answer func(Query) (port uint16, ok bool)
+	// Answer returns what to say to the student at from, or false to stay silent.
+	Answer func(q Query, from netip.Addr) (Reply, bool)
 }
 
 // Run answers until the connection is closed.
@@ -92,17 +133,24 @@ func (r Responder) Run() error {
 		reply := packet{Magic: magic, Protocol: protocol.Version, Nonce: p.Nonce}
 		switch {
 		case p.Kind == kindPairSeek && len(p.Prefix) == 2:
-			q.PairPrefix, reply.Kind = p.Prefix, kindPairOffer
+			q.PairPrefix, q.Hostname, q.Request, q.Answer = p.Prefix, p.Hostname, p.Request, p.Answer
+			if p.Student != nil {
+				q.Student = *p.Student
+			}
+			reply.Kind = kindPairOffer
 		case p.Kind == kindFindTeacher && p.Teacher != nil:
 			q.Teacher, reply.Kind = *p.Teacher, kindTeacherHere
 		default:
 			continue
 		}
-		port, ok := r.Answer(q)
+		a, ok := r.Answer(q, from.Addr().Unmap())
 		if !ok {
 			continue
 		}
-		reply.Port = port
+		reply.Port, reply.Request, reply.Hostname = a.Port, a.Request, a.Hostname
+		if a.Request != "" {
+			reply.Kind = kindPairRequest
+		}
 		if b, err := json.Marshal(reply); err == nil {
 			r.Conn.WriteToUDPAddrPort(b, from)
 		}
@@ -120,7 +168,7 @@ type Seeker struct {
 // answers, until ctx ends. Teachers may be reported repeatedly. The short
 // interval matters on Windows, whose firewall only lets replies to a broadcast
 // in for three seconds.
-func (s Seeker) Seek(ctx context.Context, q Query, interval time.Duration, found func(netip.AddrPort)) error {
+func (s Seeker) Seek(ctx context.Context, q Query, interval time.Duration, found func(netip.AddrPort, Reply)) error {
 	conn, err := net.ListenUDP("udp4", nil)
 	if err != nil {
 		return err
@@ -156,11 +204,16 @@ func (s Seeker) Seek(ctx context.Context, q Query, interval time.Duration, found
 				continue
 			}
 			p, ok := parse(buf[:n])
-			if !ok || p.Kind != want || string(p.Nonce) != string(ask.Nonce) || p.Port == 0 || !s.Policy.Allows(from.Addr()) {
+			if !ok || string(p.Nonce) != string(ask.Nonce) || !s.Policy.Allows(from.Addr()) {
+				continue
+			}
+			offer := p.Kind == want && p.Port != 0
+			request := p.Kind == kindPairRequest && want == kindPairOffer && p.Request != "" && p.Hostname != ""
+			if !offer && !request {
 				continue
 			}
 			// Dial where the packet came from, never an address inside it.
-			found(netip.AddrPortFrom(from.Addr().Unmap(), p.Port))
+			found(netip.AddrPortFrom(from.Addr().Unmap(), p.Port), Reply{Port: p.Port, Request: p.Request, Hostname: p.Hostname})
 		}
 	}
 	return ctx.Err()

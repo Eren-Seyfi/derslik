@@ -21,8 +21,10 @@ import (
 // Run starts only the chosen role and blocks until it exits.
 func Run(assets fs.FS, icon, trayIcon []byte, opts config.Options) error {
 	switch {
-	case opts.Pair:
-		return runPair(assets, icon, opts)
+	case opts.Prepare:
+		return prepareStudent(opts)
+	case opts.SavePairing != "":
+		return saveRequested(opts)
 	case opts.Role == config.RoleTeacher:
 		return runTeacher(assets, icon, opts)
 	default:

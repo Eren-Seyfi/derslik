@@ -241,6 +241,20 @@ func (s *Service) CloseAdding() error {
 	return nil
 }
 
+// Nearby lists the student computers that wait to be paired.
+func (s *Service) Nearby() ([]NearbyDevice, error) {
+	srv, err := s.open()
+	if err != nil {
+		return nil, err
+	}
+	return srv.Nearby()
+}
+
+// Connect asks the person at one of these computers for approval.
+func (s *Service) Connect(id string) error {
+	return s.edit(id, func(srv *Server, fp identity.Fingerprint) error { return srv.Connect(fp) })
+}
+
 func (s *Service) AddDevice(code string) (AddResult, error) {
 	srv, err := s.open()
 	if err != nil {

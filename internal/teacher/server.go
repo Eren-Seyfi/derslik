@@ -63,6 +63,9 @@ type ServerConfig struct {
 	Screen capture.Capturer // the teacher's own, for broadcasts
 	// OnBroadcast runs before the first and after the last captured picture.
 	OnBroadcast func(on bool)
+	// Covered reports whether the teacher's window is really kept out of
+	// captures. Without it no picture of the broadcast leaves.
+	Covered func() bool
 }
 
 // Server exists only while the teacher is logged in.
@@ -166,11 +169,11 @@ func (s *Server) Close() {
 	s.udp.Close()
 }
 
-func (s *Server) answer(q discovery.Query) (uint16, bool) {
+func (s *Server) answer(q discovery.Query, from netip.Addr) (discovery.Reply, bool) {
 	if q.PairPrefix != "" {
-		return s.offerPairing(q.PairPrefix)
+		return s.offerPairing(q, from)
 	}
-	return uint16(s.ln.Addr().(*net.TCPAddr).Port), q.Teacher == s.id.Fingerprint()
+	return discovery.Reply{Port: uint16(s.ln.Addr().(*net.TCPAddr).Port)}, q.Teacher == s.id.Fingerprint()
 }
 
 // serve runs one student connection from handshake to disconnect.

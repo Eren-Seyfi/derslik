@@ -28,7 +28,7 @@ func seek(t *testing.T, port uint16, p netguard.Policy, q Query) (netip.AddrPort
 	defer cancel()
 	var got netip.AddrPort
 	s := Seeker{Port: port, Policy: p, Targets: func() []netip.Addr { return []netip.Addr{loop} }}
-	s.Seek(ctx, q, 100*time.Millisecond, func(a netip.AddrPort) { got = a; cancel() })
+	s.Seek(ctx, q, 100*time.Millisecond, func(a netip.AddrPort, _ Reply) { got = a; cancel() })
 	return got, got.IsValid()
 }
 
@@ -36,8 +36,8 @@ func TestSeek(t *testing.T) {
 	dev := netguard.Policy{AllowLoopback: true}
 	teacher := identity.Fingerprint{1}
 	conn, port := listen(t)
-	go Responder{conn, dev, func(q Query) (uint16, bool) {
-		return 4242, q.PairPrefix == "K7" || q.Teacher == teacher
+	go Responder{conn, dev, func(q Query, _ netip.Addr) (Reply, bool) {
+		return Reply{Port: 4242}, q.PairPrefix == "K7" || q.Teacher == teacher
 	}}.Run()
 
 	want := netip.AddrPortFrom(loop, 4242)

@@ -12,6 +12,9 @@ import (
 
 const (
 	stepTimeout = 5 * time.Second
+	// saveTimeout covers the administrator prompt on the student computer,
+	// which Windows itself gives up after two minutes.
+	saveTimeout = 150 * time.Second
 	// chooseTimeout is how long a student waits while the teacher picks one of
 	// several computers with the same prefix.
 	chooseTimeout = 3 * time.Minute
@@ -97,6 +100,7 @@ func Teacher(ctx context.Context, c *transport.Conn, self identity.Fingerprint, 
 		return err
 	}
 	defer pake.close()
+	whole := ctx
 	ctx, cancel := context.WithTimeout(ctx, 2*stepTimeout)
 	defer cancel()
 	if err := c.Send(ctx, protocol.PakeA{Data: a, Hostname: hostname}); err != nil {
@@ -120,7 +124,9 @@ func Teacher(ctx context.Context, c *transport.Conn, self identity.Fingerprint, 
 	default:
 		return ErrIncomplete
 	}
-	if _, err := transport.RecvMessage[protocol.PairDone](ctx, c); err != nil {
+	sctx, cancelSave := context.WithTimeout(whole, saveTimeout)
+	defer cancelSave()
+	if _, err := transport.RecvMessage[protocol.PairDone](sctx, c); err != nil {
 		return ErrIncomplete
 	}
 	return nil

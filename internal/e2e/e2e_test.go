@@ -88,7 +88,8 @@ func newLab(t *testing.T) *lab {
 	l.svc, err = teacher.NewService(teacher.ServerConfig{Dir: l.dir, Hostname: "OGRETMEN", Host: "127.0.0.1",
 		Ports: teacher.Ports{UDP: udp, Session: l.session}, Policy: policy, Log: slog.New(slog.DiscardHandler),
 		OnChange: func() {}, OnFrame: func(string, uint32) { l.frames.Add(1) },
-		Screen: l.screen, OnBroadcast: func(on bool) { l.screen.covered.Store(on); l.onAir.Add(1) }})
+		Screen: l.screen, OnBroadcast: func(on bool) { l.screen.covered.Store(on); l.onAir.Add(1) },
+		Covered: func() bool { return l.screen.covered.Load() && !l.screen.exposed.Load() }})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -178,24 +179,29 @@ func (l *lab) pupil(name string) *pupil {
 	return p
 }
 
+// pairMode is the pairing window of a computer where setup has run.
+func (l *lab) pairMode(p *pupil, onAsked func()) *student.PairMode {
+	l.Helper()
+	l.ok(p.store.Prepare())
+	_, err := p.store.CreateIdentity()
+	l.ok(err)
+	pm := student.NewPairMode(p.store, p.name, l.net, slog.New(slog.DiscardHandler), p.store.SavePairing, onAsked)
+	pm.SetOpen(true)
+	return pm
+}
+
 // pair runs --pair on the pupil and types its code on the teacher.
 func (l *lab) pair(p *pupil) {
 	l.Helper()
-	pm, err := student.NewPairMode(p.store, p.name, l.net, slog.New(slog.DiscardHandler))
-	l.ok(err)
+	pm := l.pairMode(p, func() {})
+	pm.ShowCode()
 	ctx, cancel := context.WithCancel(l.Context())
 	defer cancel()
-	finished := make(chan struct{})
-	go func() { pm.Run(ctx); close(finished) }()
+	go pm.Run(ctx)
 	l.ok(l.svc.OpenAdding())
 	r, err := l.svc.AddDevice(strings.ToLower(pm.State().Code))
 	if err != nil || r.Added != p.name {
 		l.Fatalf("pairing %s: %+v, %v", p.name, r, err)
-	}
-	select {
-	case <-finished:
-	case <-time.After(10 * time.Second):
-		l.Fatal("--pair did not finish")
 	}
 	if s := pm.State(); s.PairedName != "OGRETMEN" || s.Code != "" {
 		l.Fatalf("pair screen: %+v", s)
@@ -400,8 +406,8 @@ func TestAddDeviceErrors(t *testing.T) {
 		t.Fatal("adding while the screen is closed")
 	}
 	p := l.pupil("PC-A")
-	pm, err := student.NewPairMode(p.store, p.name, l.net, slog.New(slog.DiscardHandler))
-	l.ok(err)
+	pm := l.pairMode(p, func() {})
+	pm.ShowCode()
 	go pm.Run(t.Context())
 	l.ok(l.svc.OpenAdding())
 	if _, err := l.svc.AddDevice("K7"); err == nil {

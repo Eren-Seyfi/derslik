@@ -34,15 +34,16 @@ make check                test + windows
 - Girdi arayüzden `InputQueue` ile, aynı anda tek çağrıyla gider; Wails çağrıları birbirini geçebilir.
 - Kareler oturumun context'iyle gönderilir. Yazma sırasında iptal edilen context WebSocket bağlantısını kapatır.
 - Yayın penceresi uyarıyı örtebilir: pencereler saniyede bir yeniden sıralanır ve yayın sayfası uyarıyı kendisi de çizer. İkisi de kalmalı.
-- Yayın sürerken öğretmen penceresi yakalamadan gizlenir (`OnBroadcast`), yoksa sınıf ızgarayı görür.
+- Yayın sürerken öğretmen penceresi yakalamadan gizlenir (`OnBroadcast`). Gizlendiği Windows'a sorulur (`Covered`); gizli değilse kare gönderilmez.
 - Parola girilmeden öğretmen hiçbir port açmaz.
-- `--pair` yönetici yetkisiyle çalışır: log ve WebView2 verisi dahil her dosyayı yalnızca yöneticinin yazabildiği öğrenci klasörüne yazar, kullanıcı profiline yazmaz.
+- Yönetici yetkisiyle hiçbir pencere açılmaz: WebView2 kendi yetkisini düşürüyor ve yalnızca yöneticinin yazabildiği klasörü açamıyor. Eşleştirme penceresi normal öğrenci programındadır; yalnızca `--prepare` (kurulum) ve `--save-pairing` (UAC ile) yönetici yetkisiyle, penceresiz çalışır ve yalnızca öğrenci klasörüne yazar.
+- Ağ taraması ve bağlantı isteği UDP'dir, güvenilmez. Öğrencinin onayı yalnızca kodu gösterir; eşleşme için kodun öğretmene yazılması şarttır.
 - Öğretmenin reddi, yalnızca sertifikası o bağlantıda doğrulandıysa geçerlidir (`identity.WatchVerified`).
 - Özel anahtar ve `.devdata/` repoya girmez.
 
 ## Kararlar
 
-- Öğrenci UDP yayını yapar, öğretmen yanıtlar; öğrencide port açılmaz. Öğretmende UDP 47600, TCP 47601 (oturum), TCP 47602 (eşleştirme, yalnızca "Cihaz ekle" açıkken).
+- Öğrenci UDP yayını yapar, öğretmen yanıtlar; öğrencide port açılmaz. Öğretmende UDP 47600, TCP 47601 (oturum), TCP 47602 (eşleştirme, yalnızca "Ağdaki cihazları tara" açıkken).
 - Kimlik = Ed25519 sertifikanın SHA-256 parmak izi. Yalnızca TLS 1.3; sertifika tarihi denetlenmez.
 - PAKE: `the-sarge/cpace`. İki parmak izine ve TLS oturumuna bağlıdır. Deneme, yanıt gönderilmeden önce hatalı sayılır.
 - Yalnızca IPv4 özel ve link-local adresler.
@@ -56,8 +57,10 @@ make check                test + windows
 - Öğrenci kendi bilgisayarının anahtarını okuyabilir. Bu anahtar yalnızca o bilgisayar adına öğretmene bağlanmaya yarar; başka bilgisayarı izleme veya kontrol yetkisi vermez.
 - Öğretmen bilgisayarındaki standart bir kullanıcı öğretmen dosyalarını silebilir veya bozabilir. Özel anahtarı parolasız okuyamaz.
 - Öğrenci programı Görev Yöneticisi'nden kapatabilir; izleme de onunla biter.
-- Aynı ağdaki biri `--pair` açıkken hatalı denemelerle kodu yeniletebilir. Geciktirir, yetki vermez.
-- Aynı ağda çok sayıda sahte yanıt üreten biri öğretmenin bulunmasını geciktirebilir. Yedek yol, `--pair` ekranında IP girmektir.
+- Eşleştirme penceresi öğrencinin oturumunda çalışır. Oturumu ele geçirmiş bir program, yönetici izin verirse o bilgisayarı yanlış öğretmene bağlatabilir.
+- Aynı ağdaki biri eşleşmemiş bilgisayarda onay sorusu çıkartabilir; kod yazılmadan eşleşemez.
+- Aynı ağdaki biri kod görünürken hatalı denemelerle kodu yeniletebilir. Geciktirir, yetki vermez.
+- Aynı ağda çok sayıda sahte yanıt üreten biri öğretmenin bulunmasını geciktirebilir. Yedek yol, eşleştirme penceresinde IP girmektir.
 - PAKE kütüphanesinin bağımsız denetimi bulunamadı.
 - UAC ve kilit ekranı izlenemez; yönetici yetkili pencereler kontrol edilemez.
 - Windows 10'un 2004 öncesi sürümlerinde öğretmen penceresi yayında siyah alan olarak görünür.

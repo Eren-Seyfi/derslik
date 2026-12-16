@@ -8,6 +8,7 @@ import (
 	"net/netip"
 	"time"
 
+	"derslik/internal/discovery"
 	"derslik/internal/identity"
 	"derslik/internal/pairing"
 	"derslik/internal/protocol"
@@ -17,7 +18,7 @@ import (
 const (
 	findTimeout   = 10 * time.Second
 	settleTime    = 1500 * time.Millisecond // students repeat their call every second
-	chooseTimeout = 2 * time.Minute
+	chooseTimeout = 4 * time.Minute         // includes the administrator prompt on the student
 	maxCandidates = 16
 )
 
@@ -34,6 +35,7 @@ type addition struct {
 	ctx    context.Context
 	cancel context.CancelFunc
 	try    *tryAdd // the code being worked on
+	nearby nearby  // see nearby.go
 }
 
 // tryAdd is one typed code and the computers that answered to it.
@@ -82,7 +84,7 @@ func (s *Server) OpenAdding() error {
 	if err != nil {
 		return err
 	}
-	a := &addition{ln: ln}
+	a := &addition{ln: ln, nearby: nearby{seen: map[identity.Fingerprint]*sighting{}}}
 	a.ctx, a.cancel = context.WithCancel(s.ctx)
 	s.adding = a
 	go transport.Serve(ln, cfg, s.cfg.Policy, protocol.PairFromStudent, s.serveCandidate)
@@ -108,14 +110,18 @@ func (s *Server) current() *tryAdd {
 }
 
 // offerPairing answers a student's broadcast if its code is being typed here.
-func (s *Server) offerPairing(prefix string) (uint16, bool) {
+func (s *Server) offerPairing(q discovery.Query, from netip.Addr) (discovery.Reply, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	t := s.current()
-	if t == nil || t.settled || t.ctx.Err() != nil || t.code.Prefix != prefix {
-		return 0, false
+	if s.adding == nil {
+		return discovery.Reply{}, false
 	}
-	return uint16(s.adding.ln.Addr().(*net.TCPAddr).Port), true
+	request, asking := s.adding.nearby.meet(q, from, time.Now())
+	t := s.current()
+	if t == nil || t.settled || t.ctx.Err() != nil || t.code.Prefix != q.PairPrefix {
+		return discovery.Reply{Request: request, Hostname: s.cfg.Hostname}, asking
+	}
+	return discovery.Reply{Port: uint16(s.adding.ln.Addr().(*net.TCPAddr).Port)}, true
 }
 
 // serveCandidate holds a pairing connection open until its turn comes. All it

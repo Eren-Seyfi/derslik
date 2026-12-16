@@ -35,3 +35,10 @@ Yük, sürekli değişen ekranda öğrenci sayısı x kare boyutu x 8'dir. Kare 
 ## Yalnızca Windows'ta görülebilecekler
 
 Tam ekranın görev çubuğunu örtmesi, uyarının üstte kalması, öğretmen penceresinin yayından gizlenmesi, %125 ve üstü ölçek, iki monitör, ağ hızı, `Kur.cmd` ve kurulum betiği.
+
+## İlk Windows denemesinden sonra değişenler
+
+- **Sorun:** `--pair` penceresi açılmadı: "Microsoft Edge kendi veri dizinini okuyamaz veya üzerine yazamaz". Yönetici yetkili programda WebView2 süreci yönetici hakkını kullanamadı, veri klasörü ise yalnızca yöneticilere açıktı.
+- **Çözüm:** Pencere normal öğrenci programına taşındı. Kimliği kurulum oluşturur (`--prepare`), eşleşmeyi UAC onayından sonra ayrı bir süreç yazar (`--save-pairing`). Öğretmen bu kayıt için 150 saniye bekler.
+- **Ağ taraması:** Eşleşmemiş öğrenci her saniye adını ve sertifika parmak izini UDP ile yayınlar. Öğretmen "Bağlantı kur" deyince yanıt olarak isteğini yollar. Öğrenci onaylarsa kod görünür, öğretmen kodu yazar. Ret sonrası 30 saniye soru çıkmaz.
+- **Neden kod kaldı:** Yalnızca onay düğmesi olsaydı aynı ağdaki biri öğretmen adıyla istek gönderip kendini eşleştirebilirdi.

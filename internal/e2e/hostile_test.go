@@ -33,7 +33,7 @@ func (l *lab) impostor(ip string, handle func(net.Conn)) {
 	conn, err := net.ListenUDP("udp4", net.UDPAddrFromAddrPort(netip.AddrPortFrom(netip.MustParseAddr(ip), l.net.Seeker.Port)))
 	l.ok(err)
 	l.Cleanup(func() { conn.Close() })
-	go discovery.Responder{Conn: conn, Policy: policy, Answer: func(discovery.Query) (uint16, bool) { return port, true }}.Run()
+	go discovery.Responder{Conn: conn, Policy: policy, Answer: func(discovery.Query, netip.Addr) (discovery.Reply, bool) { return discovery.Reply{Port: port}, true }}.Run()
 
 	l.hostile = append(l.hostile, netip.MustParseAddr(ip))
 }

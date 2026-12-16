@@ -31,19 +31,33 @@ func runStudent(assets fs.FS, icon, trayIcon []byte, opts config.Options) error 
 	page := &IndicatorPage{want: student.ModeWatch}
 	cast := &BroadcastPage{}
 	o := baseOptions(assets, icon, opts, "student", log, cast.serve)
-	o.Services = []application.Service{application.NewService(page), application.NewService(cast)}
+	store := student.Store{Dir: opts.StudentDir()}
+	if config.DevBuild { // setup does this on a real computer
+		if err := createIdentity(store); err != nil {
+			return err
+		}
+	}
+	var pairing *pairWindow
+	pair := student.NewPairMode(store, hostname(), student.DefaultNetwork(), log, savePairing(store), func() { pairing.show() })
+	o.Services = []application.Service{application.NewService(page), application.NewService(cast), application.NewService(pair)}
+	// Starting the program again is how to get its window back.
+	o.SingleInstance.OnSecondInstanceLaunch = func(application.SecondInstanceData) { pairing.show() }
 	o.Windows.DisableQuitOnLastWindowClosed = true
 	o.Linux.DisableQuitOnLastWindowClosed = true
 	app := application.New(o)
 
-	// The menu shows the state and offers nothing to click: there is no "quit".
+	rec, _ := store.Pairing()
+	pairing = newPairWindow(app, pair, opts.Pair || rec == nil)
+
+	// There is no "quit" in the menu.
 	menu := app.NewMenu()
 	status := menu.Add(trayText[student.StatusSearching]).SetEnabled(false)
+	menu.Add("Öğretmenle eşleştir").OnClick(func(*application.Context) { pairing.show() })
 	tray := app.SystemTray.New().SetIcon(trayIcon).SetMenu(menu)
 	tray.SetTooltip("Sınıf")
 
 	notice := newIndicator(app, page, cast)
-	agent := student.NewAgent(student.Store{Dir: opts.StudentDir()}, hostname(), capture.New(), input.New(log),
+	agent := student.NewAgent(store, hostname(), capture.New(), input.New(log),
 		notice, newProjector(app, cast, notice), log)
 	agent.OnStatus = func(s student.Status) {
 		status.SetLabel(trayText[s])
@@ -53,6 +67,7 @@ func runStudent(assets fs.FS, icon, trayIcon []byte, opts config.Options) error 
 	app.Event.OnApplicationEvent(events.Common.ApplicationStarted, func(*application.ApplicationEvent) {
 		go agent.Run(app.Context())
 	})
+	go pair.Run(app.Context())
 	return app.Run()
 }
 

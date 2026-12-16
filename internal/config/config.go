@@ -26,7 +26,11 @@ var Version = "0.4.0"
 type Options struct {
 	Role    Role
 	DataDir string
-	Pair    bool
+	Pair    bool // open the pairing window
+
+	// The two steps that need administrator rights. They open no window.
+	Prepare     bool   // create the student identity; run by setup
+	SavePairing string // store a teacher; started by the pairing window
 }
 
 // StudentDir and TeacherDir are separate so each can carry its own permissions.
@@ -42,6 +46,10 @@ func Parse(args []string) (Options, error) {
 		switch name {
 		case "pair":
 			o.Pair = true
+		case "prepare":
+			o.Prepare = true
+		case "save-pairing":
+			o.SavePairing = value
 		case "role", "data-dir":
 			if !DevBuild {
 				return o, fmt.Errorf("--%s yalnızca geliştirme sürümünde kullanılabilir", name)
@@ -75,8 +83,8 @@ func Parse(args []string) (Options, error) {
 	if !o.Role.Valid() {
 		return o, fmt.Errorf("geçersiz rol: %q", o.Role)
 	}
-	if o.Pair && o.Role != RoleStudent {
-		return o, errors.New("--pair yalnızca öğrenci bilgisayarında kullanılabilir")
+	if (o.Pair || o.Prepare || o.SavePairing != "") && o.Role != RoleStudent {
+		return o, errors.New("eşleştirme yalnızca öğrenci bilgisayarında kullanılabilir")
 	}
 	return o, nil
 }

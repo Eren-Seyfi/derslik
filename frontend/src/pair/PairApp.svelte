@@ -16,6 +16,11 @@
     pair = await PairMode.State();
   }
 
+  async function act(command: () => Promise<void>) {
+    await command();
+    await refresh();
+  }
+
   async function saveAddress(event: SubmitEvent) {
     event.preventDefault();
     error = "";
@@ -29,7 +34,7 @@
 
   onMount(() => {
     void refresh().then(() => (address = pair?.address ?? ""));
-    const timer = setInterval(refresh, 1000);
+    const timer = setInterval(refresh, 500);
     return () => clearInterval(timer);
   });
 </script>
@@ -39,14 +44,33 @@
     <h1>Eşleştirildi</h1>
     <p class="done">Bu bilgisayar artık <strong>{pair.pairedName}</strong> öğretmen bilgisayarına bağlı.</p>
     <p class="soft">Bu pencereyi kapatabilirsiniz.</p>
+  {:else if pair?.problem}
+    <h1>Eşleştirme yapılamıyor</h1>
+    <p class="error">{pair.problem}</p>
+  {:else if pair?.saving}
+    <h1>Yönetici izni bekleniyor</h1>
+    <p class="done">Windows bu değişiklik için izin istiyor. Açılan pencerede <strong>Evet</strong> deyin.</p>
+    <p class="soft">Pencereyi görmüyorsanız görev çubuğunda yanıp sönen simgeye tıklayın.</p>
+  {:else if pair?.request}
+    <h1>{pair.request} bağlanmak istiyor</h1>
+    <p>Onaylarsanız bu öğretmen bilgisayarı, ders sırasında bu ekranı izleyebilir ve kontrol edebilir.</p>
+    <div class="answer">
+      <button class="primary" onclick={() => act(PairMode.Approve)}>Onayla</button>
+      <button onclick={() => act(PairMode.Reject)}>Reddet</button>
+    </div>
   {:else if pair}
-    <h1>Bu bilgisayarı öğretmenle eşleştirin</h1>
-    <p class="soft">Öğretmen bilgisayarında “Cihaz ekle”yi açıp bu kodu girin.</p>
-
-    <p class="code" aria-label={`Kod: ${[...pair.code].join(" ")}`}>{pair.code}</p>
-    <p class="soft center">
-      Yeni koda {remaining}{#if pair.failures > 0}, hatalı deneme: {pair.failures}{/if}
-    </p>
+    {#if pair.code}
+      <h1>Bu kodu öğretmen bilgisayarına yazın</h1>
+      <p class="code" aria-label={`Kod: ${[...pair.code].join(" ")}`}>{pair.code}</p>
+      <p class="soft center">
+        Yeni koda {remaining}{#if pair.failures > 0}, hatalı deneme: {pair.failures}{/if}
+      </p>
+    {:else}
+      <h1>Öğretmen bekleniyor</h1>
+      <p>Bu bilgisayar öğretmenin listesinde <strong>{pair.hostname}</strong> adıyla görünür.</p>
+      <p>Öğretmen bilgisayarında “Ağdaki cihazları tara”ya, sonra bu bilgisayarın yanındaki “Bağlantı kur”a basın. Onay sorusu burada çıkar.</p>
+      <div class="answer"><button onclick={() => act(PairMode.ShowCode)}>Kodu şimdi göster</button></div>
+    {/if}
 
     {#if pair.currentName}
       <p class="note">Şu anda <strong>{pair.currentName}</strong> ile eşleşmiş. Yeni eşleştirme bunun yerine geçer.</p>
@@ -84,6 +108,8 @@
     font-variant-numeric: tabular-nums;
     user-select: text;
   }
+  .answer { display: flex; gap: 0.75rem; margin: 0.5rem 0; }
+  .answer button { padding: 0.75rem 1.5rem; font-size: 1.1rem; }
   .center { text-align: center; }
   .done { font-size: 1.15rem; }
   .note { padding-left: 0.75rem; border-left: 4px solid var(--chalk); }

@@ -96,7 +96,7 @@
         {lesson ? "Bağlı ekranlar izleniyor." : "Ekranlar izlenmiyor."}
       </p>
     </div>
-    <button class="quiet" onclick={() => (adding = true)}>Cihaz ekle</button>
+    <button class="quiet" onclick={() => (adding = true)}>Ağdaki cihazları tara</button>
     {#if !broadcasting}
       <button class="quiet" onclick={() => room.run(() => Service.StartBroadcast())} disabled={devices.length === 0}>Ekranımı yayınla</button>
     {/if}
@@ -115,8 +115,8 @@
   {#if devices.length === 0}
     <section class="empty">
       <h2>Henüz öğrenci bilgisayarı yok</h2>
-      <p>Öğrenci bilgisayarında eşleştirme ekranını açın, görünen kodu buraya girin.</p>
-      <button class="primary" onclick={() => (adding = true)}>Cihaz ekle</button>
+      <p>Öğrenci bilgisayarında programı açın, sonra buradan ağı tarayıp bağlantı kurun.</p>
+      <button class="primary" onclick={() => (adding = true)}>Ağdaki cihazları tara</button>
     </section>
   {:else}
     <ul ondrop={drop} ondragover={(e) => dragged && e.preventDefault()}>

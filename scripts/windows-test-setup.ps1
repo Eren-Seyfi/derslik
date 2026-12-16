@@ -92,6 +92,11 @@ if ($Role -eq 'teacher') {
     New-NetFirewallRule @rule -DisplayName 'Sinif bağlantı' -Protocol TCP -LocalPort 47601, 47602 | Out-Null
 }
 
+if ($Role -eq 'student') {
+    $prepare = Start-Process -FilePath $target -ArgumentList '--prepare' -Wait -PassThru
+    if ($prepare.ExitCode -ne 0) { throw 'Öğrenci kimliği oluşturulamadı.' }
+}
+
 $client = '{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}'
 $webview = @("HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\$client", "HKLM:\SOFTWARE\Microsoft\EdgeUpdate\Clients\$client") | Where-Object { Test-Path $_ }
 if (-not $webview) { Write-Warning 'Microsoft Edge WebView2 Runtime bu bilgisayarda bulunamadı. Program penceresi açılmayabilir.' }
@@ -103,11 +108,12 @@ $link.Save()
 
 Write-Host ''
 Write-Host "Kuruldu: $target" -ForegroundColor Green
+# Program yönetici yetkisi olmadan başlasın diye Gezgin üzerinden açılır.
+Start-Process -FilePath 'explorer.exe' -ArgumentList "`"$target`""
 if ($Role -eq 'student') {
-    Write-Host 'Eşleştirme ekranı açılıyor. Görünen kodu öğretmen bilgisayarında "Cihaz ekle" ekranına yazın.'
-    Start-Process -FilePath $target -ArgumentList '--pair' -Wait
+    Write-Host 'Program açılıyor. Öğretmen bilgisayarında "Ağdaki cihazları tara"ya basın ve bu bilgisayara bağlanın.'
+    Write-Host 'Pencere açılmazsa masaüstündeki "Sinif" simgesine çift tıklayın. Bu deneme kurulumunda bilgisayar her açıldığında da simgeye çift tıklamanız gerekir.'
+} else {
+    Write-Host 'Program açılıyor. Açılmazsa masaüstündeki "Sinif" simgesine çift tıklayın.'
 }
-Write-Host 'Şimdi masaüstündeki "Sinif" simgesine çift tıklayarak programı başlatın. Bu pencereyi kapatabilirsiniz.'
-if ($Role -eq 'student') {
-    Write-Host 'Program pencere açmaz; saatin yanında simgesi görünür. Bu deneme kurulumunda bilgisayar her açıldığında simgeye yeniden çift tıklamanız gerekir.'
-}
+Write-Host 'Bu pencereyi kapatabilirsiniz.'
