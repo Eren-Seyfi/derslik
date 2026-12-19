@@ -3,21 +3,22 @@ package student
 import (
 	"context"
 	"log/slog"
+	"sync/atomic"
 	"time"
 
 	"derslik/internal/protocol"
 	"derslik/internal/stream"
 )
 
-// pictureTimeout frees the student's screen when the teacher's pictures stop
-// coming. They come at least once a second, even from a still screen.
+// pictureTimeout frees the student's screen when nothing comes from the teacher
+// any more. Something comes every second, even from a still screen.
 const pictureTimeout = 10 * time.Second
 
 // Projector shows the teacher's screen over everything else.
 type Projector interface {
-	// Show puts the picture up and reports whether the student can see it yet.
-	// A window that is just opening may need a few pictures.
-	Show(jpeg []byte) (visible bool)
+	// Show puts a JPEG or PNG up and reports whether the student can see it
+	// yet. It is called again with the same picture about once a second.
+	Show(picture []byte) (visible bool)
 	Hide()
 }
 
@@ -28,6 +29,7 @@ type broadcast struct {
 	pictures *stream.Latest[[]byte]
 	cancel   context.CancelFunc
 	done     chan struct{}
+	heard    atomic.Int64 // time of the last sign of life
 }
 
 func (a *Agent) startBroadcast(session context.Context, c frameConn, id uint32) *broadcast {
@@ -48,21 +50,36 @@ func (b *broadcast) stop() {
 	}
 }
 
+// put takes a new picture.
+func (b *broadcast) put(picture []byte) {
+	b.heard.Store(time.Now().UnixNano())
+	b.pictures.Put(picture)
+}
+
+// alive says that the last picture is still right.
+func (b *broadcast) alive() { b.heard.Store(time.Now().UnixNano()) }
+
 func (b *broadcast) run(ctx, session context.Context, c frameConn, p Projector, timeout time.Duration, log *slog.Logger) {
 	log.Info("öğretmen yayını başladı")
 	defer log.Info("öğretmen yayını bitti")
 	defer p.Hide()
 	showing := false
+	var last []byte
 	for {
-		gctx, cancel := context.WithTimeout(ctx, timeout)
-		jpeg, err := b.pictures.Get(gctx)
+		gctx, cancel := context.WithTimeout(ctx, min(time.Second, timeout/4))
+		picture, err := b.pictures.Get(gctx)
 		cancel()
 		if ctx.Err() != nil {
 			return
 		}
-		now := err == nil && p.Show(jpeg)
-		if err != nil {
-			p.Hide() // until pictures return
+		if err == nil {
+			last = picture
+		}
+		now := false
+		if last != nil && time.Since(time.Unix(0, b.heard.Load())) < timeout {
+			now = p.Show(last)
+		} else {
+			p.Hide() // until the teacher is heard again
 		}
 		if now != showing {
 			showing = now

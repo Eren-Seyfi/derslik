@@ -1,11 +1,12 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import { Service, type DeviceView } from "../../bindings/derslik/internal/teacher";
-  import AddDevice from "./AddDevice.svelte";
+  import AddByAddress from "./AddByAddress.svelte";
   import Backup from "./Backup.svelte";
   import type { Classroom } from "./classroom.svelte";
   import DeviceTile from "./DeviceTile.svelte";
   import RemoveDevice from "./RemoveDevice.svelte";
+  import Scan from "./Scan.svelte";
 
   let { room, devices, lesson, broadcasting }: {
     room: Classroom;
@@ -14,7 +15,7 @@
     broadcasting: boolean;
   } = $props();
 
-  let adding = $state(false);
+  let adding = $state<"" | "scan" | "address">("");
   let backingUp = $state(false);
   let removing = $state.raw<DeviceView>();
   let busy = $state(false);
@@ -99,7 +100,8 @@
       </p>
     </div>
     <button class="quiet" onclick={() => (backingUp = true)} disabled={devices.length === 0}>Yedek al</button>
-    <button class="quiet" onclick={() => (adding = true)}>Ağdaki cihazları tara</button>
+    <button class="quiet" onclick={() => (adding = "scan")}>Ağı tara</button>
+    <button class="quiet" onclick={() => (adding = "address")}>Cihaz ekle</button>
     {#if !broadcasting}
       <button class="quiet" onclick={() => room.run(() => Service.StartBroadcast())} disabled={devices.length === 0}>Ekranımı yayınla</button>
     {/if}
@@ -118,8 +120,11 @@
   {#if devices.length === 0}
     <section class="empty">
       <h2>Henüz öğrenci bilgisayarı yok</h2>
-      <p>Öğrenci bilgisayarında programı açın, sonra buradan ağı tarayıp bağlantı kurun.</p>
-      <button class="primary" onclick={() => (adding = true)}>Ağdaki cihazları tara</button>
+      <p>Ağı tarayıp bilgisayarın yanındaki “Bağlan”a basın veya IP adresiyle ekleyin. Öğrenci ekranında çıkan soruyu onaylamak yeterlidir.</p>
+      <div>
+        <button class="primary" onclick={() => (adding = "scan")}>Ağı tara</button>
+        <button onclick={() => (adding = "address")}>Cihaz ekle</button>
+      </div>
     </section>
   {:else}
     <ul ondrop={drop} ondragover={(e) => dragged && e.preventDefault()}>
@@ -148,8 +153,10 @@
   {/if}
 </div>
 
-{#if adding}
-  <AddDevice fingerprint={room.state?.fingerprint ?? ""} onclose={() => (adding = false)} />
+{#if adding === "scan"}
+  <Scan fingerprint={room.state?.fingerprint ?? ""} onclose={() => (adding = "")} />
+{:else if adding === "address"}
+  <AddByAddress onclose={() => (adding = "")} />
 {/if}
 {#if backingUp}
   <Backup onclose={() => (backingUp = false)} />
@@ -180,7 +187,8 @@
 
   .problem { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: 0.6rem 1.5rem; background: #f7e3e0; }
   .empty { margin: auto; display: grid; justify-items: center; gap: 0.6rem; padding: 2rem; text-align: center; }
-  .empty button { margin-top: 0.5rem; }
+  .empty p { max-width: 34rem; }
+  .empty div { display: flex; gap: 0.5rem; margin-top: 0.5rem; }
 
   ul {
     flex: 1;

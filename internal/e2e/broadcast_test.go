@@ -4,7 +4,9 @@ import (
 	"bytes"
 	"errors"
 	"image"
-	"image/jpeg"
+	_ "image/jpeg"
+	_ "image/png"
+	"math/rand/v2"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -22,6 +24,10 @@ type desk struct {
 	moving    atomic.Bool
 	broken    atomic.Bool
 	exposed   atomic.Bool // the teacher's window cannot be hidden
+	photo     atomic.Bool // something PNG cannot make small
+
+	mu   sync.Mutex
+	last *image.RGBA
 }
 
 func (d *desk) Capture() (*image.RGBA, error) {
@@ -38,6 +44,22 @@ func (d *desk) Capture() (*image.RGBA, error) {
 			img.Pix[i] = byte(int(n)*50 + i)
 		}
 	}
+	if d.photo.Load() {
+		seed := uint64(1)
+		if d.moving.Load() {
+			seed = uint64(n)
+		}
+		r := rand.New(rand.NewPCG(seed, 0))
+		for i := range img.Pix {
+			img.Pix[i] = byte(i/5000) + byte(r.Uint32()&7)
+		}
+		for i := 3; i < len(img.Pix); i += 4 {
+			img.Pix[i] = 255
+		}
+	}
+	d.mu.Lock()
+	d.last = img
+	d.mu.Unlock()
 	return img, nil
 }
 
@@ -49,10 +71,12 @@ type wall struct {
 	pictures [][]byte
 }
 
-func (w *wall) Show(jpeg []byte) bool {
+func (w *wall) Show(picture []byte) bool {
 	w.mu.Lock()
 	w.visible = true
-	w.pictures = append(w.pictures, jpeg)
+	if n := len(w.pictures); n == 0 || &w.pictures[n-1][0] != &picture[0] { // else only a sign of life
+		w.pictures = append(w.pictures, picture)
+	}
 	slow := w.slow
 	w.mu.Unlock()
 	time.Sleep(slow)
@@ -85,9 +109,9 @@ func TestBroadcast(t *testing.T) {
 	l.shows(b, true)
 	eventually(t, "pictures", func() bool { return a.wall.count() >= 5 })
 	a.wall.mu.Lock()
-	cfg, err := jpeg.DecodeConfig(bytes.NewReader(a.wall.pictures[0]))
+	cfg, _, err := image.DecodeConfig(bytes.NewReader(a.wall.pictures[0]))
 	a.wall.mu.Unlock()
-	if err != nil || cfg.Width != 1280 || cfg.Height != 720 {
+	if err != nil || cfg.Width != 1920 || cfg.Height != 1080 {
 		t.Fatalf("picture %+v, %v", cfg, err)
 	}
 
@@ -139,8 +163,8 @@ func TestBroadcast(t *testing.T) {
 	}
 }
 
-// A still screen costs about one picture a second, and is not hidden for it.
-func TestStillScreenIsSentRarely(t *testing.T) {
+// A still screen costs nothing but a sign of life, and is not hidden for it.
+func TestStillScreenIsSentOnce(t *testing.T) {
 	l := newLab(t)
 	p := l.pupil("PC-A")
 	l.pair(p)
@@ -148,19 +172,15 @@ func TestStillScreenIsSentRarely(t *testing.T) {
 	l.status("PC-A", teacher.StatusOnline)
 	l.ok(l.svc.StartBroadcast())
 	l.shows(p, true)
-	n := p.wall.count()
-	time.Sleep(3 * time.Second)
-	if got := p.wall.count() - n; got < 2 || got > 4 {
-		t.Fatalf("%d pictures in 3 seconds", got)
-	}
-	if !p.wall.up() {
-		t.Fatal("hidden while the broadcast runs")
+	time.Sleep(3 * time.Second) // twice the timeout
+	if n := p.wall.count(); n != 1 || !p.wall.up() {
+		t.Fatalf("%d pictures of a still screen, visible %v", n, p.wall.up())
 	}
 
 	// If the teacher's window would be in the picture, nothing is sent.
 	l.screen.exposed.Store(true)
 	time.Sleep(200 * time.Millisecond) // the last picture may be on its way
-	n = p.wall.count()
+	n := p.wall.count()
 	l.shows(p, false)
 	if p.wall.count() != n {
 		t.Fatal("picture sent while the teacher's window was exposed")
@@ -175,6 +195,49 @@ func TestStillScreenIsSentRarely(t *testing.T) {
 	l.screen.broken.Store(false)
 	l.shows(p, true)
 	eventually(t, "broadcast on", func() bool { return l.svc.State().Broadcast == teacher.BroadcastOn })
+}
+
+// Whatever moved before, a still screen ends up exactly as the teacher sees it.
+func TestStillScreenIsExact(t *testing.T) {
+	l := newLab(t)
+	p, late := l.pupil("PC-A"), l.pupil("PC-LATE")
+	l.pair(p)
+	l.pair(late)
+	l.run(p)
+	l.status("PC-A", teacher.StatusOnline)
+	l.screen.photo.Store(true)
+	l.screen.moving.Store(true)
+	l.ok(l.svc.StartBroadcast())
+	l.shows(p, true)
+	newest := func(p *pupil) (image.Image, string) {
+		p.wall.mu.Lock()
+		defer p.wall.mu.Unlock()
+		img, kind, err := image.Decode(bytes.NewReader(p.wall.pictures[len(p.wall.pictures)-1]))
+		l.ok(err)
+		return img, kind
+	}
+	eventually(t, "pictures", func() bool { return p.wall.count() >= 3 })
+	if img, kind := newest(p); kind != "jpeg" || img.Bounds().Dx() != 1920 {
+		t.Fatalf("moving photograph sent as %s, %v", kind, img.Bounds())
+	}
+	l.screen.moving.Store(false)
+	l.run(late)
+	l.shows(late, true)
+	for _, p := range []*pupil{p, late} {
+		eventually(t, "lossless picture on "+p.name, func() bool { _, kind := newest(p); return kind == "png" })
+		l.screen.mu.Lock()
+		want := l.screen.last
+		l.screen.mu.Unlock()
+		img, _ := newest(p)
+		for y := 0; y < 1080; y += 11 {
+			for x := range 1920 {
+				r, g, b, _ := img.At(x, y).RGBA()
+				if c := want.RGBAAt(x, y); uint8(r>>8) != c.R || uint8(g>>8) != c.G || uint8(b>>8) != c.B {
+					t.Fatalf("%s: pixel %d,%d differs", p.name, x, y)
+				}
+			}
+		}
+	}
 }
 
 // One student draws slowly and one never reads its connection. The others

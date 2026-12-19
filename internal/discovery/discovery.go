@@ -24,22 +24,21 @@ const (
 
 const (
 	kindPairSeek    = "pair_seek"
-	kindPairOffer   = "pair_offer"
 	kindPairRequest = "pair_request"
 	kindFindTeacher = "find_teacher"
 	kindTeacherHere = "teacher_here"
 )
 
-// Query is what a student asks: either for pairing or for a known teacher.
+// Query is what a student sends: either it looks for its own teacher, or it
+// makes itself known to all teachers.
 type Query struct {
-	PairPrefix string
-	Teacher    identity.Fingerprint
+	Teacher identity.Fingerprint // if set, nothing below is
 
-	// With PairPrefix only, so that a teacher can list this computer.
 	Student  identity.Fingerprint
 	Hostname string
 	Request  string // id of the teacher's request being answered
 	Answer   Answer
+	Protocol int // filled in by Responder
 }
 
 // Answer is what the person at the student computer said to a request.
@@ -49,14 +48,17 @@ const (
 	AnswerNone     Answer = ""
 	AnswerApproved Answer = "approved"
 	AnswerRejected Answer = "rejected"
+	AnswerFailed   Answer = "failed" // approved, but the rest did not work
 )
 
-// Reply is what a teacher says. With a Port it can be dialled. With a Request
-// it asks the person at the student computer for approval.
+// Reply is what a teacher says: where to dial and, with a Request, that it asks
+// the person at the student computer for approval.
 type Reply struct {
-	Port     uint16
+	Port uint16
+
 	Request  string
-	Hostname string // of the teacher, with Request
+	Teacher  identity.Fingerprint
+	Hostname string // of the teacher
 }
 
 type packet struct {
@@ -64,7 +66,6 @@ type packet struct {
 	Protocol int                   `json:"protocol"`
 	Kind     string                `json:"kind"`
 	Nonce    []byte                `json:"nonce"`
-	Prefix   string                `json:"prefix,omitempty"`
 	Teacher  *identity.Fingerprint `json:"teacher,omitempty"`
 	Port     uint16                `json:"port,omitempty"`
 	Student  *identity.Fingerprint `json:"student,omitempty"`
@@ -73,13 +74,11 @@ type packet struct {
 	Answer   Answer                `json:"answer,omitempty"`
 }
 
-const requestLen = 26 // of crypto/rand.Text
-
 // valid checks the optional fields.
 func (p packet) valid() bool {
 	return (p.Hostname == "" || protocol.ValidName(p.Hostname)) &&
-		(p.Request == "" || len(p.Request) == requestLen) &&
-		(p.Answer == AnswerNone || p.Answer == AnswerApproved || p.Answer == AnswerRejected)
+		(p.Request == "" || len(p.Request) == protocol.RequestLen) &&
+		(p.Answer == AnswerNone || p.Answer == AnswerApproved || p.Answer == AnswerRejected || p.Answer == AnswerFailed)
 }
 
 func parse(b []byte) (packet, bool) {
@@ -93,12 +92,9 @@ func parse(b []byte) (packet, bool) {
 func (q Query) packet() packet {
 	p := packet{Magic: magic, Protocol: protocol.Version, Nonce: make([]byte, 16)}
 	rand.Read(p.Nonce)
-	if q.PairPrefix != "" {
-		p.Kind, p.Prefix = kindPairSeek, q.PairPrefix
+	if q.Teacher.IsZero() {
+		p.Kind, p.Student = kindPairSeek, &q.Student
 		p.Hostname, p.Request, p.Answer = q.Hostname, q.Request, q.Answer
-		if !q.Student.IsZero() {
-			p.Student = &q.Student
-		}
 	} else {
 		p.Kind, p.Teacher = kindFindTeacher, &q.Teacher
 	}
@@ -132,13 +128,11 @@ func (r Responder) Run() error {
 		var q Query
 		reply := packet{Magic: magic, Protocol: protocol.Version, Nonce: p.Nonce}
 		switch {
-		case p.Kind == kindPairSeek && len(p.Prefix) == 2:
-			q.PairPrefix, q.Hostname, q.Request, q.Answer = p.Prefix, p.Hostname, p.Request, p.Answer
-			if p.Student != nil {
-				q.Student = *p.Student
-			}
-			reply.Kind = kindPairOffer
-		case p.Kind == kindFindTeacher && p.Teacher != nil:
+		case p.Kind == kindPairSeek && p.Student != nil && !p.Student.IsZero() && p.Hostname != "":
+			q.Student, q.Hostname, q.Request, q.Answer = *p.Student, p.Hostname, p.Request, p.Answer
+			q.Protocol = p.Protocol
+			reply.Kind = kindPairRequest
+		case p.Kind == kindFindTeacher && p.Teacher != nil && !p.Teacher.IsZero():
 			q.Teacher, reply.Kind = *p.Teacher, kindTeacherHere
 		default:
 			continue
@@ -148,8 +142,8 @@ func (r Responder) Run() error {
 			continue
 		}
 		reply.Port, reply.Request, reply.Hostname = a.Port, a.Request, a.Hostname
-		if a.Request != "" {
-			reply.Kind = kindPairRequest
+		if !a.Teacher.IsZero() {
+			reply.Teacher = &a.Teacher
 		}
 		if b, err := json.Marshal(reply); err == nil {
 			r.Conn.WriteToUDPAddrPort(b, from)
@@ -184,8 +178,8 @@ func (s Seeker) Seek(ctx context.Context, q Query, interval time.Duration, found
 		targets = func() []netip.Addr { return Broadcasts(s.Policy) }
 	}
 	want := kindTeacherHere
-	if q.PairPrefix != "" {
-		want = kindPairOffer
+	if q.Teacher.IsZero() {
+		want = kindPairRequest
 	}
 	buf := make([]byte, maxPacket+1)
 	for ctx.Err() == nil {
@@ -207,13 +201,16 @@ func (s Seeker) Seek(ctx context.Context, q Query, interval time.Duration, found
 			if !ok || string(p.Nonce) != string(ask.Nonce) || !s.Policy.Allows(from.Addr()) {
 				continue
 			}
-			offer := p.Kind == want && p.Port != 0
-			request := p.Kind == kindPairRequest && want == kindPairOffer && p.Request != "" && p.Hostname != ""
-			if !offer && !request {
+			r := Reply{Port: p.Port, Request: p.Request, Hostname: p.Hostname}
+			if p.Teacher != nil {
+				r.Teacher = *p.Teacher
+			}
+			if p.Kind != want || p.Port == 0 ||
+				(want == kindPairRequest && (r.Request == "" || r.Hostname == "" || r.Teacher.IsZero())) {
 				continue
 			}
 			// Dial where the packet came from, never an address inside it.
-			found(netip.AddrPortFrom(from.Addr().Unmap(), p.Port), Reply{Port: p.Port, Request: p.Request, Hostname: p.Hostname})
+			found(netip.AddrPortFrom(from.Addr().Unmap(), p.Port), r)
 		}
 	}
 	return ctx.Err()

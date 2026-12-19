@@ -19,7 +19,11 @@ const (
 	// Members of Users share the teacher's files, but cannot remove the
 	// directory itself and so cannot put something else in its place.
 	sharedSDDL = "O:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;;0x1201bf;;;BU)(A;OICIIO;0x1301bf;;;BU)"
-	fileSDDL   = "O:BAD:P(A;;FA;;;SY)(A;;FA;;;BA)(A;;FR;;;BU)"
+	// Users may add a file here once. Nobody but administrators can change or
+	// remove it afterwards, not even the user who made it: the entry for OWNER
+	// RIGHTS takes away what owners may otherwise do.
+	firstSDDL = "O:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;;0x1200ab;;;BU)(A;OIIO;FR;;;BU)(A;OIIO;FR;;;OW)"
+	fileSDDL  = "O:BAD:P(A;;FA;;;SY)(A;;FA;;;BA)(A;;FR;;;BU)"
 )
 
 // Dir creates dir and its parent, or repairs the ones an earlier setup made. Of the named files, those an administrator does not own are removed.
@@ -37,6 +41,10 @@ func SharedDir(dir string) error {
 	}
 	return secure(dir, sharedSDDL, nil)
 }
+
+// FirstDir makes a directory in which every user can create a file, but not
+// change one. Its parent must have been secured before.
+func FirstDir(dir string) error { return take(dir, firstSDDL) }
 
 // take leaves dir owned by administrators, with exactly the given access. A
 // directory of somebody else is not adopted: its creator may still hold it

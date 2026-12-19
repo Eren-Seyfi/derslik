@@ -134,11 +134,13 @@ func (s *Setup) Install(role config.Role, image bool) (err error) {
 		}
 	}
 
-	// Also secures the parent. Files that were there before the first install
-	// may be planted; an update never touches identity and pairing.
+	// Also secures the parent. A student's files that were there before the
+	// first install may be planted; an update never touches identity and
+	// pairing. A teacher's files always belong to a normal user, and an earlier
+	// uninstall may have kept them on purpose.
 	dir := filepath.Join(s.data, string(role))
 	var suspects []string
-	if !update {
+	if !update && role == config.RoleStudent {
 		suspects = []string{filepath.Join(dir, "identity.json"), filepath.Join(dir, "pairing.json")}
 	}
 	if err := acl.Dir(dir, suspects...); err != nil {
@@ -187,6 +189,9 @@ func (s *Setup) setUpTeacher() error {
 func (s *Setup) pairShortcut() string { return filepath.Join(s.menu, "Öğretmenle eşleştir.lnk") }
 
 func (s *Setup) setUpStudent(identity bool) error {
+	if err := acl.FirstDir(filepath.Join(s.data, string(config.RoleStudent), config.FirstPairingDir)); err != nil {
+		return err
+	}
 	if identity {
 		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 		defer cancel()

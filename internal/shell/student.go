@@ -13,6 +13,7 @@ import (
 
 	"derslik/internal/capture"
 	"derslik/internal/config"
+	"derslik/internal/cursor"
 	"derslik/internal/input"
 	"derslik/internal/student"
 )
@@ -46,7 +47,7 @@ func runStudent(assets fs.FS, icon, trayIcon []byte, opts config.Options) error 
 	// task does so as well, but only to bring back a program that was closed.
 	o.SingleInstance.OnSecondInstanceLaunch = func(d application.SecondInstanceData) {
 		if !slices.Contains(d.Args, "--background") {
-			window.show()
+			window.invite()
 		}
 	}
 	o.Windows.DisableQuitOnLastWindowClosed = true
@@ -59,20 +60,29 @@ func runStudent(assets fs.FS, icon, trayIcon []byte, opts config.Options) error 
 	// There is no "quit" in the menu.
 	menu := app.NewMenu()
 	status := menu.Add(trayText[student.StatusSearching]).SetEnabled(false)
-	menu.Add("Öğretmenle eşleştir").OnClick(func(*application.Context) { window.show() })
+	menu.Add("Öğretmenle eşleştir").OnClick(func(*application.Context) { window.invite() })
 	tray := app.SystemTray.New().SetIcon(trayIcon).SetMenu(menu)
 	tray.SetTooltip("Sınıf")
 
 	notice := newIndicator(app, page, cast)
-	agent := student.NewAgent(store, hostname(), capture.New(), input.New(log),
+	pointer := cursor.NewPointer(log)
+	app.OnShutdown(func() { pointer.Mark(false) })
+	agent := student.NewAgent(store, hostname(), capture.New(), input.New(log), pointer,
 		notice, newProjector(app, cast, notice), log)
+	pair.OnPaired = func() {
+		agent.Wake()
+		window.closeSoon()
+	}
 	agent.OnStatus = func(s student.Status) {
 		status.SetLabel(trayText[s])
 		menu.Update()
 		tray.SetTooltip("Sınıf: " + trayText[s])
 	}
-	app.Event.OnApplicationEvent(events.Common.ApplicationStarted, func(*application.ApplicationEvent) {
-		go agent.Run(app.Context())
+	onStarted(app, func() {
+		go func() {
+			pointer.Mark(false) // the last run may have ended during control
+			agent.Run(app.Context())
+		}()
 	})
 	go pair.Run(app.Context())
 	return app.Run()

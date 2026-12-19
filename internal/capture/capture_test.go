@@ -4,7 +4,9 @@ package capture
 
 import (
 	"bytes"
+	"image/color"
 	"image/jpeg"
+	"image/png"
 	"testing"
 )
 
@@ -25,12 +27,28 @@ func TestEncodeFakeScreen(t *testing.T) {
 		t.Fatal(err)
 	}
 	var e Encoder
-	data, w, h, err := e.Encode(img, 320, 180)
+	data, w, h, err := e.Encode(img, 320, 180, QualityGrid)
 	if err != nil {
 		t.Fatal(err)
 	}
 	cfg, err := jpeg.DecodeConfig(bytes.NewReader(data))
 	if err != nil || cfg.Width != w || cfg.Height != h || w != 320 || h != 180 {
 		t.Fatalf("got %+v, %v", cfg, err)
+	}
+
+	data, _, _, err = e.Lossless(img, 1920, 1080)
+	if err != nil {
+		t.Fatal(err)
+	}
+	back, err := png.Decode(bytes.NewReader(data))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for y := 0; y < 1080; y += 7 {
+		for x := range 1920 {
+			if r, g, b, _ := back.At(x, y).RGBA(); img.RGBAAt(x, y) != (color.RGBA{uint8(r >> 8), uint8(g >> 8), uint8(b >> 8), 255}) {
+				t.Fatalf("pixel %d,%d changed", x, y)
+			}
+		}
 	}
 }

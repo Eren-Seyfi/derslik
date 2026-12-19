@@ -176,18 +176,22 @@ func (w watch) frame(enc *capture.Encoder, want protocol.WatchView, seq uint32) 
 	if err != nil {
 		return nil, err
 	}
-	jpg, width, height, err := enc.Encode(img, want.MaxWidth, want.MaxHeight)
+	quality := capture.QualityFull
+	if want.FPS == 1 {
+		quality = capture.QualityGrid
+	}
+	jpg, width, height, err := enc.Encode(img, want.MaxWidth, want.MaxHeight, quality)
 	if err != nil {
 		return nil, err
 	}
 	// A very large and busy screen can outgrow a message; half the size is
 	// better than no picture.
 	if len(jpg) > protocol.MaxFrame-protocol.HeaderSize {
-		if jpg, width, height, err = enc.Encode(img, width/2, height/2); err != nil {
+		if jpg, width, height, err = enc.Encode(img, width/2, height/2, quality); err != nil {
 			return nil, err
 		}
 	}
-	return protocol.EncodeFrame(protocol.FromStudent, protocol.Frame{ID: w.id, Seq: seq, Captured: now, Width: width, Height: height, JPEG: jpg})
+	return protocol.EncodeFrame(protocol.FromStudent, protocol.Frame{ID: w.id, Seq: seq, Captured: now, Width: width, Height: height, Picture: jpg})
 }
 
 func (w watch) send(ctx context.Context, frames *stream.Latest[[]byte]) error {

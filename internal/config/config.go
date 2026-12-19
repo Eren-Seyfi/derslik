@@ -21,7 +21,7 @@ const (
 func (r Role) Valid() bool { return r == RoleStudent || r == RoleTeacher }
 
 // Version is the application version shown to the other side.
-var Version = "0.5.0"
+var Version = "0.6.0"
 
 type Options struct {
 	Role    Role
@@ -36,6 +36,9 @@ type Options struct {
 	Prepare     bool   // create the student identity; run by setup
 	SavePairing string // store a teacher; started by the pairing window
 }
+
+// FirstPairingDir, below StudentDir, takes a computer's first teacher.
+const FirstPairingDir = "onay"
 
 // StudentDir and TeacherDir are separate so each can carry its own permissions.
 func (o Options) StudentDir() string { return filepath.Join(o.DataDir, "student") }

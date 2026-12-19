@@ -14,16 +14,19 @@ Bu belge, programı okul bilgisayarlarına kuran kişi içindir. Windows 10 veya
 
 ## Eşleştirme
 
-Her öğrenci bilgisayarı bir kez eşleştirilir. İki bilgisayar aynı ağda olmalıdır.
+Her öğrenci bilgisayarı bir kez eşleştirilir. İki bilgisayar aynı ağda olmalıdır. Kod yazmak gerekmez.
 
-1. Öğretmen bilgisayarında **Ağdaki cihazları tara**ya basın.
-2. Öğrenci bilgisayarının yanındaki **Bağlantı kur**a basın.
-3. Öğrenci bilgisayarında **Onayla**ya basın. Ekranda 6 karakterlik bir kod çıkar.
-4. Kodu öğretmen bilgisayarına yazın.
-5. Öğrenci bilgisayarında Windows yönetici izni ister. **Evet** deyin.
-6. Açılan soruda öğretmenin adını ve parmak izini, öğretmen bilgisayarındaki **Ağdaki cihazlar** penceresinde yazanla karşılaştırın. Aynıysa onaylayın.
+1. Öğretmen bilgisayarında **Ağı tara**ya basın. Ağda öğrenci programı çalışan bütün bilgisayarlar listelenir.
+2. Öğrenci bilgisayarının yanındaki **Bağlan**a basın.
+3. Öğrenci bilgisayarında "… bağlanmak istiyor" sorusu çıkar. Öğretmenin adını denetleyip **Onayla**ya basın.
 
-Öğrenci bilgisayarındaki pencere kapandıysa Başlat menüsünden **Öğretmenle eşleştir**i açın. Bilgisayar listede çıkmıyorsa aynı pencerede **Öğretmen bulunamıyorsa**ya basıp öğretmen bilgisayarının IP adresini yazın.
+Listede çıkmayan bir bilgisayar için **Cihaz ekle**ye basın, öğrenci bilgisayarının IP adresini yazın ve **Bağlantı isteği gönder**e basın. Soru yine öğrenci bilgisayarında çıkar. IP adresini öğrenci bilgisayarında `ipconfig` komutu gösterir.
+
+Öğrenci bilgisayarı zaten başka bir öğretmene bağlıysa, onaydan sonra Windows yönetici izni ister ve öğretmenin adıyla parmak izini ayrıca sorar. Parmak izini öğretmen bilgisayarındaki **Ağı tara** penceresinin altında yazanla karşılaştırın.
+
+**Reddet**e basılırsa veya soru yanıtsız kalırsa o bilgisayara bir süre yeniden sorulamaz. Öğrenci bilgisayarında Başlat menüsünden **Öğretmenle eşleştir**i açmak bu bekleme süresini kaldırır. Öğretmen bilgisayarı listede hiç çıkmıyorsa aynı pencerede **Öğretmen bulunamıyorsa**ya basıp öğretmen bilgisayarının IP adresini yazın.
+
+Öğretmen ve öğrenci bilgisayarları aynı sürümde olmalıdır. Sürümü farklı bilgisayarlar listede "sürümü farklı" diye görünür ve bağlanamaz.
 
 ## Sessiz kurulum
 
@@ -98,4 +101,5 @@ Windows'un **Yüklü uygulamalar** listesinden **Sınıf Yönetimi**ni kaldırı
 
 - Öğretmen bilgisayarında üç bağlantı noktası, yalnızca aynı alt ağdan gelen bağlantılara açılır: UDP 47600, TCP 47601 ve TCP 47602. Öğrenci bilgisayarında hiçbir bağlantı noktası açılmaz.
 - Laboratuvarda Windows'un **Kullanıcı değiştir** özelliğini kullanmayın, oturumu kapatın. Açık bırakılan ilk oturum, ikinci kullanıcının ekranının izlenmesini engelleyebilir.
-- İzleme veya kontrol sırasında öğrencinin ekranında kapatılamayan bir uyarı görünür.
+- İzleme veya kontrol sırasında öğrencinin ekranında kapatılamayan bir uyarı görünür. Kontrol sırasında öğrencinin fare imleci kırmızı olur; kontrol bitince eski haline döner.
+- Öğretmen ekranını yayınlarken öğretmenin fare imleci öğrencilerde kırmızı görünür. Görüntü kalitesi ağın hızına göre kendiliğinden ayarlanır: ağ yetiştiğinde kayıpsızdır.

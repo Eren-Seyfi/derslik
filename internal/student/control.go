@@ -15,6 +15,9 @@ import (
 // window long before the connection itself is given up.
 const inputTimeout = 5 * time.Second
 
+// Pointer makes the mouse cursor red while the teacher moves it.
+type Pointer interface{ Mark(on bool) }
+
 // control lets the teacher use mouse and keyboard. It belongs to one watch and
 // never outlives it. Like capture, it needs the indicator on screen, and the
 // indicator has to say "controlled", not just "watched".
@@ -24,6 +27,7 @@ type control struct {
 	conn      frameConn
 	indicator Indicator
 	keyboard  *input.Keyboard
+	pointer   Pointer
 	log       *slog.Logger
 	onChange  func(active bool)
 	timeout   time.Duration
@@ -63,6 +67,7 @@ func (c *control) begin(id uint32) {
 	}
 	c.id, c.last, c.refused = id, time.Now(), false
 	c.timer = time.AfterFunc(c.timeout, func() { c.expire(id) })
+	c.pointer.Mark(true)
 	c.log.Info("kontrol başladı")
 	c.onChange(true)
 }
@@ -129,6 +134,7 @@ func (c *control) release() (id uint32) {
 	id, c.id = c.id, 0
 	c.timer.Stop()
 	c.keyboard.ReleaseAll()
+	c.pointer.Mark(false)
 	c.log.Info("kontrol bitti")
 	return id
 }

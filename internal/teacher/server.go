@@ -116,6 +116,10 @@ type session struct {
 
 	pictures *stream.Latest[[]byte] // of the broadcast
 	showing  bool                   // the broadcast is on this screen
+	sharp    bool                   // has the best picture of a still screen
+	rate     float64                // measured bytes per second, zero if unknown
+	offered  int                    // pictures since the last look
+	missed   int                    // of these, replaced before they were sent
 }
 
 // Start opens the ports. Without an unlocked identity there is no Server, and
@@ -127,7 +131,7 @@ func Start(cfg ServerConfig, id *identity.Identity, store *Store) (*Server, erro
 	}
 	s := &Server{cfg: cfg, id: id, store: store, audit: a,
 		sessions: map[identity.Fingerprint]*session{}, outdated: map[identity.Fingerprint]bool{}}
-	tlsCfg, err := identity.SessionServer(id, store.Has)
+	tlsCfg, err := identity.Server(id, store.Has)
 	if err != nil {
 		return nil, err
 	}
@@ -173,8 +177,8 @@ func (s *Server) Close() {
 }
 
 func (s *Server) answer(q discovery.Query, from netip.Addr) (discovery.Reply, bool) {
-	if q.PairPrefix != "" {
-		return s.offerPairing(q, from)
+	if q.Teacher.IsZero() {
+		return s.answerCall(q, from)
 	}
 	return discovery.Reply{Port: uint16(s.ln.Addr().(*net.TCPAddr).Port)}, q.Teacher == s.id.Fingerprint()
 }
@@ -269,6 +273,9 @@ func (s *Server) register(ctx context.Context, peer identity.VerifiedPeer, c *tr
 	}
 	if s.broadcast != nil {
 		s.queue(sess, protocol.BroadcastStart{BroadcastID: s.broadcast.id})
+		if s.broadcast.picture != nil {
+			sess.pictures.Put(s.broadcast.picture) // a still screen is sharpened after it
+		}
 	}
 	s.mu.Unlock()
 	s.cfg.OnChange()
@@ -377,7 +384,7 @@ func (s *Server) onFrame(sess *session, f *protocol.Frame) {
 		s.mu.Unlock()
 		return
 	}
-	sess.frame = f.JPEG
+	sess.frame = f.Picture
 	sess.seq++
 	id, seq := sess.fp.String(), sess.seq
 	s.mu.Unlock()
@@ -446,7 +453,7 @@ func (s *Server) StopLesson() {
 }
 
 // Remove forgets a device and cuts its connection. The student cannot come
-// back without --pair.
+// back without a new approval.
 func (s *Server) Remove(fp identity.Fingerprint) error {
 	s.mu.Lock()
 	d, err := s.store.Remove(fp)

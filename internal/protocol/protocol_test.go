@@ -5,6 +5,7 @@ import (
 	"errors"
 	"image"
 	"image/jpeg"
+	"image/png"
 	"math"
 	"reflect"
 	"slices"
@@ -17,10 +18,10 @@ var samples = map[Direction][]Message{
 	FromStudent: {Hello{Version, "1.0", "LAB1-PC04"}, WatchStarted{1}, WatchStopped{1, ReasonIndicator},
 		ControlStarted{1}, ControlStopped{1, ReasonTimeout}},
 	FromTeacher: {Welcome{Version}, WatchStart{1, 320, 180, 1}, WatchStop{1},
-		WatchView{1, 1920, 1080, 15}, ControlStart{1}, ControlStop{1},
+		WatchView{1, 1920, 1080, 15}, ControlStart{1}, ControlStop{1}, BroadcastAlive{1},
 		Input{1, []InputEvent{{Kind: InputMove, X: 0.5, Y: 1}, {Kind: InputKey, Key: 0xe048, Down: true}}}},
-	PairFromStudent: {PairHello{Version, "Öğrenci-3", "K7"}, PakeB{[]byte{1}}, PairWait{4}, PairDone{}},
-	PairFromTeacher: {PakeA{[]byte{1}, "OGRETMEN"}, PakeC{[]byte{1}}},
+	PairFromStudent: {PairHello{Version, "Öğrenci-3", strings.Repeat("A", RequestLen)}, PairDone{}},
+	PairFromTeacher: {PairAccept{"OGRETMEN"}},
 }
 
 func TestRoundTripAndDirection(t *testing.T) {
@@ -108,7 +109,7 @@ func testJPEG(t testing.TB, w, h int) []byte {
 }
 
 func TestFrameRoundTrip(t *testing.T) {
-	in := Frame{ID: 7, Seq: 9, Captured: time.UnixMilli(1700000000123), Width: 32, Height: 18, JPEG: testJPEG(t, 32, 18)}
+	in := Frame{ID: 7, Seq: 9, Captured: time.UnixMilli(1700000000123), Width: 32, Height: 18, Picture: testJPEG(t, 32, 18)}
 	data, err := EncodeFrame(FromStudent, in)
 	if err != nil {
 		t.Fatal(err)
@@ -161,14 +162,15 @@ func FuzzDecode(f *testing.F) {
 }
 
 func FuzzDecodeFrame(f *testing.F) {
-	b, _ := EncodeFrame(FromStudent, Frame{ID: 1, Width: 8, Height: 8, JPEG: testJPEG(f, 8, 8)})
+	b, _ := EncodeFrame(FromStudent, Frame{ID: 1, Width: 8, Height: 8, Picture: testJPEG(f, 8, 8)})
 	f.Add(b)
 	f.Fuzz(func(t *testing.T, data []byte) { DecodeFrame(FromStudent, data) })
 }
 
-// Each side may send only its own kind of picture, and the broadcast is small.
+// Each side may send only its own kind of picture, the broadcast is limited,
+// and only the broadcast may be lossless.
 func TestFrameDirections(t *testing.T) {
-	f := Frame{ID: 1, Seq: 1, Width: 32, Height: 18, JPEG: testJPEG(t, 32, 18)}
+	f := Frame{ID: 1, Seq: 1, Width: 32, Height: 18, Picture: testJPEG(t, 32, 18)}
 	for _, from := range []Direction{FromStudent, FromTeacher} {
 		data, err := EncodeFrame(from, f)
 		if err != nil {
@@ -180,7 +182,7 @@ func TestFrameDirections(t *testing.T) {
 			}
 		}
 	}
-	big := Frame{ID: 1, Width: 1281, Height: 720, JPEG: testJPEG(t, 1281, 720)}
+	big := Frame{ID: 1, Width: BroadcastWidth + 1, Height: 720, Picture: testJPEG(t, BroadcastWidth+1, 720)}
 	if _, err := EncodeFrame(FromTeacher, big); err == nil {
 		t.Error("encoded a broadcast that is too large")
 	}
@@ -191,6 +193,20 @@ func TestFrameDirections(t *testing.T) {
 	data[1] = frameRules[FromTeacher].kind
 	if _, err := DecodeFrame(FromTeacher, data); err == nil {
 		t.Error("accepted a broadcast that is too large")
+	}
+	var sharp bytes.Buffer
+	if err := png.Encode(&sharp, image.NewRGBA(image.Rect(0, 0, 32, 18))); err != nil {
+		t.Fatal(err)
+	}
+	f.Picture = sharp.Bytes()
+	for _, from := range []Direction{FromStudent, FromTeacher} {
+		data, err := EncodeFrame(from, f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := DecodeFrame(from, data); (err == nil) != (from == FromTeacher) {
+			t.Errorf("PNG from %d: %v", from, err)
+		}
 	}
 	if _, err := EncodeFrame(PairFromTeacher, f); err == nil {
 		t.Error("pairing can send pictures")

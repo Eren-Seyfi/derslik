@@ -10,7 +10,7 @@
   let newest = 0;
   let notice = $state<Mode>(Mode.$zero);
 
-  const painter = new Painter(() => canvas, () => newest, (seq) => `/broadcast.jpg?s=${seq}`, () => {});
+  const painter = new Painter(() => canvas, () => newest, (seq) => `/broadcast?s=${seq}`, () => {});
 
   function picture(seq: number) {
     newest = seq;
@@ -36,13 +36,16 @@
   });
 </script>
 
-<!-- The notice window may be covered by this one, so the page repeats it. -->
+<!-- The notice window may be covered by this one, so the page repeats it at the
+     same place. It lies on the picture: beside it, the picture would have to
+     shrink a little, and a shrunk picture is not sharp. -->
 <main>
-  {#if notice}<Notice mode={notice} />{/if}
+  {#if notice}<div><Notice mode={notice} /></div>{/if}
   <canvas bind:this={canvas} aria-label="Öğretmenin ekranı"></canvas>
 </main>
 
 <style>
-  main { height: 100vh; display: flex; flex-direction: column; background: #000; }
-  canvas { flex: 1; min-height: 0; width: 100%; object-fit: contain; }
+  main { height: 100vh; position: relative; overflow: hidden; background: #000; }
+  div { position: absolute; top: 0; left: 50%; width: 400px; transform: translateX(-50%); }
+  canvas { display: block; width: 100%; height: 100%; object-fit: contain; }
 </style>

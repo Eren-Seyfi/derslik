@@ -15,7 +15,7 @@ const (
 	eventBroadcast = "broadcast:picture" // number of the newest picture, 0 when it ends
 	eventNotice    = "broadcast:notice"  // student.Mode, or empty
 
-	broadcastPath = "/broadcast.jpg"
+	broadcastPath = "/broadcast"
 
 	// raiseInterval is how often the windows are put back in their order. A
 	// click on the picture lifts it above the notice.
@@ -26,11 +26,11 @@ const (
 // carries the notice of being watched: the page draws it itself, so that it is
 // there even while the separate notice window is covered by this one.
 type BroadcastPage struct {
-	mu     sync.Mutex
-	jpeg   []byte
-	seq    uint32
-	loaded bool // the page has fetched a picture since the window opened
-	notice student.Mode
+	mu      sync.Mutex
+	picture []byte
+	seq     uint32
+	loaded  bool // the page has fetched a picture since the window opened
+	notice  student.Mode
 }
 
 // BroadcastState is what a freshly loaded page asks for.
@@ -43,7 +43,7 @@ func (p *BroadcastPage) State() BroadcastState {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	st := BroadcastState{Notice: p.notice}
-	if p.jpeg != nil {
+	if p.picture != nil {
 		st.Seq = p.seq
 	}
 	return st
@@ -55,10 +55,15 @@ func (p *BroadcastPage) setNotice(m student.Mode) {
 	p.notice = m
 }
 
-func (p *BroadcastPage) put(jpeg []byte) (seq uint32, loaded bool) {
+// put returns the number to announce, or zero if the page has this very picture
+// already.
+func (p *BroadcastPage) put(picture []byte) (seq uint32, loaded bool) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	p.jpeg = jpeg
+	if p.loaded && len(p.picture) == len(picture) && &p.picture[0] == &picture[0] {
+		return 0, true
+	}
+	p.picture = picture
 	p.seq++
 	return p.seq, p.loaded
 }
@@ -66,7 +71,7 @@ func (p *BroadcastPage) put(jpeg []byte) (seq uint32, loaded bool) {
 func (p *BroadcastPage) clear() {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	p.jpeg, p.loaded = nil, false
+	p.picture, p.loaded = nil, false
 }
 
 // serve hands the newest picture to the page.
@@ -77,16 +82,16 @@ func (p *BroadcastPage) serve(next http.Handler) http.Handler {
 			return
 		}
 		p.mu.Lock()
-		jpeg := p.jpeg
-		p.loaded = p.loaded || jpeg != nil
+		picture := p.picture
+		p.loaded = p.loaded || picture != nil
 		p.mu.Unlock()
 		w.Header().Set("Cache-Control", "no-store")
-		if jpeg == nil {
+		if picture == nil {
 			http.Error(w, "", http.StatusNotFound)
 			return
 		}
-		w.Header().Set("Content-Type", "image/jpeg")
-		w.Write(jpeg)
+		w.Header().Set("Content-Type", http.DetectContentType(picture)) // JPEG or PNG
+		w.Write(picture)
 	})
 }
 
@@ -114,9 +119,11 @@ func newProjector(app *application.App, page *BroadcastPage, notice *indicator) 
 	return &projector{app: app, window: w, page: page, notice: notice}
 }
 
-func (p *projector) Show(jpeg []byte) bool {
-	seq, loaded := p.page.put(jpeg)
-	p.app.Event.Emit(eventBroadcast, seq)
+func (p *projector) Show(picture []byte) bool {
+	seq, loaded := p.page.put(picture)
+	if seq != 0 {
+		p.app.Event.Emit(eventBroadcast, seq)
+	}
 	if !p.shown || !p.window.IsVisible() || p.window.IsMinimised() {
 		p.shown = true
 		p.open()

@@ -4,13 +4,16 @@ import (
 	"fmt"
 	"net"
 	"net/netip"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"derslik/internal/identity"
+	"derslik/internal/protocol"
 	"derslik/internal/student"
 	"derslik/internal/teacher"
+	"derslik/internal/transport"
 )
 
 func (l *lab) nearby(name string) teacher.NearbyDevice {
@@ -24,7 +27,7 @@ func (l *lab) nearby(name string) teacher.NearbyDevice {
 	return teacher.NearbyDevice{}
 }
 
-func TestScanAskApprovePair(t *testing.T) {
+func TestScanAskApprove(t *testing.T) {
 	l := newLab(t)
 	if _, err := l.svc.Nearby(); err == nil {
 		t.Fatal("scan while the dialog is closed")
@@ -33,50 +36,87 @@ func TestScanAskApprovePair(t *testing.T) {
 	var askedA, askedB atomic.Int64
 	pa := l.pairMode(a, func() { askedA.Add(1) })
 	pb := l.pairMode(b, func() { askedB.Add(1) })
-	pa.SetOpen(false) // an unpaired computer is found without its window
+	pa.SetOpen(false) // found without its window
 	go pa.Run(t.Context())
 	go pb.Run(t.Context())
 	l.ok(l.svc.OpenAdding())
 	eventually(t, "both listed", func() bool { return l.nearby("PC-A").ID != "" && l.nearby("PC-B").ID != "" })
-	if pa.State().Code != "" || askedA.Load() != 0 {
-		t.Fatal("code shown without a request")
+	if askedA.Load() != 0 || l.nearby("PC-A").State != "" {
+		t.Fatal("asked by the scan alone")
 	}
 
-	// No code can work while the student has not agreed.
+	// Both are asked at the same time.
 	l.ok(l.svc.Connect(l.nearby("PC-B").ID))
-	eventually(t, "question", func() bool { return pb.State().Request == "OGRETMEN" })
-	if askedB.Load() != 1 || pa.State().Request != "" || pb.State().Code != "" {
-		t.Fatalf("asked %d, %+v", askedB.Load(), pb.State())
+	l.ok(l.svc.Connect(l.nearby("PC-A").ID))
+	for _, pm := range []*student.PairMode{pa, pb} {
+		eventually(t, "question", func() bool { return pm.State().Request == "OGRETMEN" })
+		if st := pm.State(); st.RequestPrint != l.svc.State().Fingerprint || st.RequestFrom != "127.0.0.1" {
+			t.Fatalf("%+v", st)
+		}
+	}
+	if askedA.Load() != 1 || askedB.Load() != 1 || l.nearby("PC-A").State != teacher.AskWaiting || len(l.svc.State().Devices) != 0 {
+		t.Fatalf("asked %d and %d times, %+v", askedA.Load(), askedB.Load(), l.nearby("PC-A"))
 	}
 	pb.Reject()
-	eventually(t, "refusal", func() bool { return l.nearby("PC-B").Answer == "rejected" })
+	eventually(t, "refusal", func() bool { return l.nearby("PC-B").State == teacher.AskRejected })
 	l.ok(l.svc.Connect(l.nearby("PC-B").ID))
 	time.Sleep(2500 * time.Millisecond)
 	if askedB.Load() != 1 || pb.State().Request != "" {
 		t.Fatal("asked again right after a refusal")
 	}
+	pb.Invite() // somebody opened the window
+	eventually(t, "question", func() bool { return pb.State().Request == "OGRETMEN" })
 
-	l.ok(l.svc.Connect(l.nearby("PC-A").ID))
-	eventually(t, "question", func() bool { return pa.State().Request == "OGRETMEN" })
-	if d := l.nearby("PC-A"); !d.Asked || d.Answer != "" || d.Known {
-		t.Fatalf("%+v", d)
-	}
-	pa.Approve()
-	eventually(t, "approval", func() bool { return l.nearby("PC-A").Answer == "approved" })
+	pa.SetOpen(true)
+	pa.Approve("another request")
+	time.Sleep(200 * time.Millisecond)
 	if len(l.svc.State().Devices) != 0 {
-		t.Fatal("approval alone paired the computer")
+		t.Fatal("approved a request that was not on screen")
 	}
-	r, err := l.svc.AddDevice(pa.State().Code)
-	if err != nil || r.Added != "PC-A" || pa.State().PairedName != "OGRETMEN" {
-		t.Fatalf("%+v, %v", r, err)
+	l.approve(pa)
+	eventually(t, "added", func() bool { return l.nearby("PC-A").State == teacher.AskAdded })
+	if pa.State().PairedName != "OGRETMEN" || len(l.svc.State().Devices) != 1 {
+		t.Fatalf("%+v", pa.State())
 	}
-	pa.SetOpen(false)
 	l.run(a)
 	l.status("PC-A", teacher.StatusOnline)
-	eventually(t, "paired computer stops calling", func() bool { return l.nearby("PC-A").ID == "" })
+	if d := l.nearby("PC-A"); !d.Known || !d.Online {
+		t.Fatalf("a paired computer stays in the list: %+v", d)
+	}
 }
 
-// Saving waits for an administrator, longer than any other step.
+func TestConnectByAddress(t *testing.T) {
+	l := newLab(t)
+	p := l.pupil("PC-A")
+	pm := l.pairMode(p, func() {})
+	if _, err := l.svc.ConnectAddress("127.0.0.1"); err == nil {
+		t.Fatal("asked while the dialog is closed")
+	}
+	l.ok(l.svc.OpenAdding())
+	for _, bad := range []string{"", "PC-A", "8.8.8.8", "127.0.0.9"} { // the last one is valid but silent
+		if id, err := l.svc.ConnectAddress(bad); err == nil || id != "" {
+			t.Fatalf("%q: %v, %v", bad, id, err)
+		}
+	}
+	go pm.Run(t.Context())
+	id, err := l.svc.ConnectAddress(" 127.0.0.1 ")
+	l.ok(err)
+	l.approve(pm)
+	eventually(t, "added", func() bool { return l.nearby("PC-A").State == teacher.AskAdded })
+	if id != l.nearby("PC-A").ID || l.device("PC-A").ID != id {
+		t.Fatal("another computer was added")
+	}
+
+	// Two programs behind one address: no guessing.
+	q := l.pupil("PC-B")
+	go l.pairMode(q, func() {}).Run(t.Context())
+	eventually(t, "listed", func() bool { return l.nearby("PC-B").ID != "" })
+	if _, err := l.svc.ConnectAddress("127.0.0.1"); err == nil {
+		t.Fatal("chose one of two")
+	}
+}
+
+// Replacing the teacher waits for an administrator, longer than any other step.
 func TestSlowAdministratorPrompt(t *testing.T) {
 	l := newLab(t)
 	p := l.pupil("PC-A")
@@ -91,29 +131,111 @@ func TestSlowAdministratorPrompt(t *testing.T) {
 		return p.store.SavePairing(r)
 	}, func() {})
 	pm.SetOpen(true)
-	pm.ShowCode()
 	go pm.Run(t.Context())
 	l.ok(l.svc.OpenAdding())
-	add := func() chan error {
-		done := make(chan error, 1)
-		code := pm.State().Code
-		go func() { _, err := l.svc.AddDevice(code); done <- err }()
-		eventually(t, "saving", func() bool { return pm.State().Saving })
-		return done
-	}
-	done := add()
+	eventually(t, "listed", func() bool { return l.nearby("PC-A").ID != "" })
+	ask := func() { l.ok(l.svc.Connect(l.nearby("PC-A").ID)); l.approve(pm) }
+	ask()
 	gate <- net.ErrClosed // refused
-	if <-done == nil || len(l.svc.State().Devices) != 0 || pm.State().PairedName != "" {
+	eventually(t, "failure", func() bool { return l.nearby("PC-A").State == teacher.AskFailed && pm.State().Failed })
+	if len(l.svc.State().Devices) != 0 || pm.State().PairedName != "" {
 		t.Fatal("paired without permission")
 	}
-	done = add()
+	ask()
 	time.Sleep(11 * time.Second)
-	if pm.State().Code != "" {
-		t.Fatal("code shown while saving")
+	if !pm.State().Linking || l.nearby("PC-A").State != teacher.AskApproved {
+		t.Fatalf("%+v, %+v", pm.State(), l.nearby("PC-A"))
 	}
+	pm.SetOpen(false) // the administrator's answer still counts
 	gate <- nil
-	if err := <-done; err != nil || len(l.svc.State().Devices) != 1 {
-		t.Fatal(err)
+	eventually(t, "added", func() bool { return len(l.svc.State().Devices) == 1 })
+}
+
+// Closing the teacher's dialog or the student's window ends a request.
+func TestRequestsCanBeWithdrawn(t *testing.T) {
+	l := newLab(t)
+	p := l.pupil("PC-A")
+	pm := l.pairMode(p, func() {})
+	go pm.Run(t.Context())
+	l.ok(l.svc.OpenAdding())
+	eventually(t, "listed", func() bool { return l.nearby("PC-A").ID != "" })
+	l.ok(l.svc.Connect(l.nearby("PC-A").ID))
+	eventually(t, "question", func() bool { return pm.State().Request != "" })
+	id := pm.State().RequestID
+	l.ok(l.svc.CloseAdding())
+	eventually(t, "question gone", func() bool { return pm.State().Request == "" })
+	pm.Approve(id)
+	l.ok(l.svc.OpenAdding())
+	eventually(t, "listed", func() bool { return l.nearby("PC-A").ID != "" })
+	l.ok(l.svc.Connect(l.nearby("PC-A").ID))
+	eventually(t, "question", func() bool { return pm.State().Request != "" })
+	pm.SetOpen(false)
+	eventually(t, "refusal", func() bool { return l.nearby("PC-A").State == teacher.AskRejected })
+	if rec, _ := p.store.Pairing(); rec != nil || len(l.svc.State().Devices) != 0 {
+		t.Fatal("paired without an approval")
+	}
+}
+
+// Computers nobody asked, and those that cannot name the request, stay out.
+func TestUninvitedStudentIsRefused(t *testing.T) {
+	l := newLab(t)
+	p := l.pupil("PC-A")
+	pm := l.pairMode(p, func() {})
+	go pm.Run(t.Context())
+	l.ok(l.svc.OpenAdding())
+	eventually(t, "listed", func() bool { return l.nearby("PC-A").ID != "" })
+
+	call := func(id *identity.Identity, request string) error {
+		teacherCert, port := l.teacher(), l.pairPort()
+		cfg, err := identity.Client(id, teacherCert)
+		l.ok(err)
+		c, _, err := transport.Dial(t.Context(), port, cfg, policy, protocol.PairFromTeacher)
+		if err != nil {
+			return err
+		}
+		defer c.CloseNow()
+		if err := c.Send(t.Context(), protocol.PairHello{Protocol: protocol.Version, Hostname: "PC-X", Request: request}); err != nil {
+			return err
+		}
+		_, err = transport.RecvMessage[protocol.PairAccept](t.Context(), c)
+		return err
+	}
+	stranger, err := identity.Generate()
+	l.ok(err)
+	mine, err := p.store.Identity()
+	l.ok(err)
+	guess := strings.Repeat("A", protocol.RequestLen)
+	if call(mine, guess) == nil {
+		t.Fatal("not asked, but accepted")
+	}
+	l.ok(l.svc.Connect(l.nearby("PC-A").ID))
+	eventually(t, "question", func() bool { return pm.State().Request != "" })
+	if call(stranger, pm.State().RequestID) == nil {
+		t.Fatal("a stranger answered for the student")
+	}
+	if call(mine, guess) == nil {
+		t.Fatal("accepted without the request")
+	}
+	l.approve(pm) // the attempts did not use the request up
+	eventually(t, "added", func() bool { return l.nearby("PC-A").State == teacher.AskAdded })
+}
+
+// The first teacher needs no administrator, every other one does.
+func TestFirstTeacherIsFinal(t *testing.T) {
+	l := newLab(t)
+	p := l.pupil("PC-A")
+	l.ok(p.store.Prepare())
+	first := student.Record{Teacher: identity.Fingerprint{1}, TeacherName: "A", PairedAt: time.Now()}
+	l.ok(p.store.SaveFirst(first))
+	if p.store.SaveFirst(student.Record{Teacher: identity.Fingerprint{2}, TeacherName: "B"}) == nil {
+		t.Fatal("replaced without an administrator")
+	}
+	if rec, err := p.store.Pairing(); err != nil || rec.Teacher != first.Teacher {
+		t.Fatalf("%+v, %v", rec, err)
+	}
+	l.ok(p.store.SavePairing(student.Record{Teacher: identity.Fingerprint{3}, TeacherName: "C"}))
+	if rec, err := p.store.Pairing(); err != nil || rec.TeacherName != "C" {
+		t.Fatalf("%+v, %v", rec, err)
 	}
 }
 
@@ -126,15 +248,16 @@ func TestForgedCalls(t *testing.T) {
 	l.ok(err)
 	defer c.Close()
 	for _, bad := range []string{
-		`{"magic":"SINIF","kind":"pair_seek","nonce":"AAAAAAAAAAAAAAAAAAAAAA==","prefix":"K7","student":"00","hostname":"KOTU"}`,
-		`{"magic":"SINIF","kind":"pair_seek","nonce":"AAAAAAAAAAAAAAAAAAAAAA==","prefix":"K7","student":"` + identity.Fingerprint{9}.String() + `","hostname":"KOTU\nAD"}`,
-		`{"magic":"SINIF","kind":"pair_seek","nonce":"AAAAAAAAAAAAAAAAAAAAAA==","prefix":"K7","student":"` + identity.Fingerprint{9}.String() + `","hostname":"KOTU","answer":"evet"}`,
+		`{"magic":"SINIF","kind":"pair_seek","nonce":"AAAAAAAAAAAAAAAAAAAAAA==","student":"00","hostname":"KOTU"}`,
+		`{"magic":"SINIF","kind":"pair_seek","nonce":"AAAAAAAAAAAAAAAAAAAAAA==","student":"` + identity.Fingerprint{9}.String() + `","hostname":"KOTU\nAD"}`,
+		`{"magic":"SINIF","kind":"pair_seek","nonce":"AAAAAAAAAAAAAAAAAAAAAA==","student":"` + identity.Fingerprint{9}.String() + `","hostname":"KOTU","answer":"evet"}`,
+		`{"magic":"SINIF","kind":"pair_seek","nonce":"AAAAAAAAAAAAAAAAAAAAAA==","hostname":"KOTU"}`,
 	} {
 		c.Write([]byte(bad))
 	}
 	for i := range 300 {
 		fp := identity.Fingerprint{1, byte(i), byte(i >> 8)}
-		fmt.Fprintf(c, `{"magic":"SINIF","kind":"pair_seek","nonce":"AAAAAAAAAAAAAAAAAAAAAA==","prefix":"K7","student":"%s","hostname":"SAHTE"}`, fp)
+		fmt.Fprintf(c, `{"magic":"SINIF","kind":"pair_seek","nonce":"AAAAAAAAAAAAAAAAAAAAAA==","student":"%s","hostname":"SAHTE"}`, fp)
 		time.Sleep(time.Millisecond)
 	}
 	time.Sleep(200 * time.Millisecond)
@@ -147,32 +270,6 @@ func TestForgedCalls(t *testing.T) {
 		if d.Hostname != "SAHTE" {
 			t.Fatalf("listed %q", d.Hostname)
 		}
-	}
-}
-
-// Closing the window takes the consent back, even in the middle of an attempt.
-func TestClosingWindowRevokesConsent(t *testing.T) {
-	l := newLab(t)
-	a := l.pupil("PC-A")
-	pm := l.pairMode(a, func() {})
-	go pm.Run(t.Context())
-	l.ok(l.svc.OpenAdding())
-	pm.ShowCode()
-	code := pm.State().Code
-	pm.SetOpen(false)
-	if pm.State().Code != "" {
-		t.Fatal("code still shown")
-	}
-	if r, err := l.svc.AddDevice(code); err == nil && r.Added != "" {
-		t.Fatal("paired with the window closed")
-	}
-	pm.SetOpen(true)
-	pm.ShowCode()
-	if pm.State().Code == code {
-		t.Fatal("old code is back")
-	}
-	if rec, _ := a.store.Pairing(); rec != nil {
-		t.Fatal("teacher stored")
 	}
 }
 
@@ -191,6 +288,10 @@ func TestRequestsCannotNag(t *testing.T) {
 	pm.SetOpen(true)
 	pm.SetOpen(false) // closed without an answer
 	for range 3 {
+		eventually(t, "refusal", func() bool { return l.nearby("PC-A").State == teacher.AskRejected || pm.State().Request == "" })
+		l.ok(l.svc.CloseAdding())
+		l.ok(l.svc.OpenAdding())
+		eventually(t, "listed", func() bool { return l.nearby("PC-A").ID != "" })
 		l.ok(l.svc.Connect(l.nearby("PC-A").ID)) // a new id each time
 		time.Sleep(1200 * time.Millisecond)
 	}

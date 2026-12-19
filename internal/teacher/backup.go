@@ -38,8 +38,14 @@ func (s *Service) SaveBackup(password, backupPassword string) (string, error) {
 	}
 	s.login.Lock()
 	defer s.login.Unlock()
-	if _, err := s.check(password); err != nil {
+	id, err := s.check(password)
+	if err != nil {
 		return "", err
+	}
+	// Any user of this computer can replace the file that was just checked, and
+	// so choose the password it takes.
+	if id.Fingerprint() != srv.id.Fingerprint() {
+		return "", errors.New("Öğretmen kimliği dosyası değiştirilmiş. Yedek alınmadı.")
 	}
 	data, err := identity.SealBackup(srv.id, backupData{time.Now().UTC(), srv.store.List()}, backupPassword)
 	if err != nil {

@@ -69,9 +69,9 @@ func handshake(t *testing.T, server, client *tls.Config) (srv, cli *tls.Conn, sr
 func TestSessionPinning(t *testing.T) {
 	teacher, student, stranger := newID(t), newID(t), newID(t)
 	paired := func(fp Fingerprint) bool { return fp == student.Fingerprint() }
-	server := func(id *Identity) *tls.Config { c, err := SessionServer(id, paired); return must(t, c, err) }
+	server := func(id *Identity) *tls.Config { c, err := Server(id, paired); return must(t, c, err) }
 	client := func(id *Identity) *tls.Config {
-		c, err := SessionClient(id, teacher.Fingerprint())
+		c, err := Client(id, teacher.Fingerprint())
 		return must(t, c, err)
 	}
 
@@ -99,40 +99,14 @@ func TestSessionPinning(t *testing.T) {
 
 func TestConfigsNeedAFingerprint(t *testing.T) {
 	id := newID(t)
-	if _, err := SessionClient(id, Fingerprint{}); err == nil {
+	if _, err := Client(id, Fingerprint{}); err == nil {
 		t.Fatal("empty teacher fingerprint accepted")
 	}
-	if _, err := SessionServer(id, nil); err == nil {
+	if _, err := Server(id, nil); err == nil {
 		t.Fatal("missing pairing check accepted")
 	}
-	if _, err := Pairing(nil); err == nil {
+	if _, err := Client(nil, Fingerprint{1}); err == nil {
 		t.Fatal("missing identity accepted")
-	}
-}
-
-func TestBindingIsSharedAndUnique(t *testing.T) {
-	a, b := newID(t), newID(t)
-	var seen [][]byte
-	for range 2 {
-		ca, errA := Pairing(a)
-		cb, errB := Pairing(b)
-		srv, cli, s, c := handshake(t, must(t, ca, errA), must(t, cb, errB))
-		if s != nil || c != nil {
-			t.Fatal(s, c)
-		}
-		ss, cs := srv.ConnectionState(), cli.ConnectionState()
-		p1, err1 := Unverified(&ss)
-		p2, err2 := Unverified(&cs)
-		if err1 != nil || err2 != nil {
-			t.Fatal(err1, err2)
-		}
-		if p1.Fingerprint != b.Fingerprint() || p2.Fingerprint != a.Fingerprint() || !bytes.Equal(p1.Binding, p2.Binding) {
-			t.Fatal("both ends must see each other and the same binding")
-		}
-		seen = append(seen, p1.Binding)
-	}
-	if bytes.Equal(seen[0], seen[1]) {
-		t.Fatal("binding repeated across connections")
 	}
 }
 
@@ -217,9 +191,9 @@ func TestVault(t *testing.T) {
 func TestCopiedCertificateProvesNothing(t *testing.T) {
 	teacher, student, thief := newID(t), newID(t), newID(t)
 	run := func(server *Identity, paired bool) (verified bool, err error) {
-		scfg, err := SessionServer(server, func(Fingerprint) bool { return paired })
+		scfg, err := Server(server, func(Fingerprint) bool { return paired })
 		must(t, scfg, err)
-		ccfg, err := SessionClient(student, teacher.Fingerprint())
+		ccfg, err := Client(student, teacher.Fingerprint())
 		ccfg, proven := WatchVerified(must(t, ccfg, err))
 		_, _, _, err = handshake(t, scfg, ccfg)
 		return proven(), err

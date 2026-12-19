@@ -5,30 +5,32 @@ import (
 	"encoding/binary"
 	"fmt"
 	"image/jpeg"
+	"image/png"
 	"time"
 )
 
-// HeaderSize is the fixed part in front of every JPEG.
+// HeaderSize is the fixed part in front of every picture.
 const HeaderSize = 24
 
 const frameFormat = 1
 
-// The largest broadcast picture.
+// The largest broadcast picture. Larger screens are scaled down to it.
 const (
-	BroadcastWidth  = 1280
-	BroadcastHeight = 720
+	BroadcastWidth  = 2560
+	BroadcastHeight = 1440
 )
 
 // frameRule says what a side may send as pictures.
 type frameRule struct {
 	kind                byte
 	maxWidth, maxHeight int
+	lossless            bool // PNG as well as JPEG
 }
 
 // frameRules holds the only directions in which pictures travel.
 var frameRules = map[Direction]frameRule{
-	FromStudent: {1, MaxWidth, MaxHeight},             // a watched screen
-	FromTeacher: {2, BroadcastWidth, BroadcastHeight}, // the broadcast
+	FromStudent: {1, MaxWidth, MaxHeight, false},            // a watched screen
+	FromTeacher: {2, BroadcastWidth, BroadcastHeight, true}, // the broadcast
 }
 
 // CarriesFrames reports whether dir may send pictures at all.
@@ -40,30 +42,31 @@ type Frame struct {
 	Captured time.Time
 	Width    int
 	Height   int
-	JPEG     []byte
+	Picture  []byte // JPEG or PNG
 }
 
 // EncodeFrame makes the message dir sends.
 func EncodeFrame(dir Direction, f Frame) ([]byte, error) {
 	rule, ok := frameRules[dir]
-	if !ok || f.Width < 1 || f.Width > rule.maxWidth || f.Height < 1 || f.Height > rule.maxHeight || len(f.JPEG) == 0 {
+	if !ok || f.Width < 1 || f.Width > rule.maxWidth || f.Height < 1 || f.Height > rule.maxHeight || len(f.Picture) == 0 {
 		return nil, fmt.Errorf("%w: kare ölçüsü", ErrInvalid)
 	}
-	if HeaderSize+len(f.JPEG) > MaxFrame {
+	if HeaderSize+len(f.Picture) > MaxFrame {
 		return nil, fmt.Errorf("%w: kare çok büyük", ErrInvalid)
 	}
-	b := make([]byte, HeaderSize, HeaderSize+len(f.JPEG))
+	b := make([]byte, HeaderSize, HeaderSize+len(f.Picture))
 	b[0], b[1] = frameFormat, rule.kind
 	binary.BigEndian.PutUint32(b[4:], f.ID)
 	binary.BigEndian.PutUint32(b[8:], f.Seq)
 	binary.BigEndian.PutUint64(b[12:], uint64(f.Captured.UnixMilli()))
 	binary.BigEndian.PutUint16(b[20:], uint16(f.Width))
 	binary.BigEndian.PutUint16(b[22:], uint16(f.Height))
-	return append(b, f.JPEG...), nil
+	return append(b, f.Picture...), nil
 }
 
-// DecodeFrame parses a picture that came from dir. It checks the header and that the JPEG really has the announced size.
-// The JPEG field aliases data.
+// DecodeFrame parses a picture that came from dir. It checks
+// the header and that the picture really has the announced size. The Picture
+// field aliases data.
 func DecodeFrame(dir Direction, data []byte) (Frame, error) {
 	rule, ok := frameRules[dir]
 	if !ok {
@@ -81,14 +84,18 @@ func DecodeFrame(dir Direction, data []byte) (Frame, error) {
 		Captured: time.UnixMilli(int64(binary.BigEndian.Uint64(data[12:]))),
 		Width:    int(binary.BigEndian.Uint16(data[20:])),
 		Height:   int(binary.BigEndian.Uint16(data[22:])),
-		JPEG:     data[HeaderSize:],
+		Picture:  data[HeaderSize:],
 	}
-	cfg, err := jpeg.DecodeConfig(bytes.NewReader(f.JPEG))
+	decode := jpeg.DecodeConfig
+	if rule.lossless && bytes.HasPrefix(f.Picture, []byte("\x89PNG\r\n\x1a\n")) {
+		decode = png.DecodeConfig
+	}
+	cfg, err := decode(bytes.NewReader(f.Picture))
 	if err != nil {
-		return Frame{}, fmt.Errorf("%w: JPEG okunamadı", ErrInvalid)
+		return Frame{}, fmt.Errorf("%w: görüntü okunamadı", ErrInvalid)
 	}
 	if cfg.Width != f.Width || cfg.Height != f.Height || f.Width > rule.maxWidth || f.Height > rule.maxHeight {
-		return Frame{}, fmt.Errorf("%w: JPEG ölçüsü", ErrInvalid)
+		return Frame{}, fmt.Errorf("%w: görüntü ölçüsü", ErrInvalid)
 	}
 	return f, nil
 }

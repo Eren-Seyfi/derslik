@@ -249,7 +249,7 @@ func (s *Service) CloseAdding() error {
 	return nil
 }
 
-// Nearby lists the student computers that wait to be paired.
+// Nearby lists every computer on the network that runs the student program.
 func (s *Service) Nearby() ([]NearbyDevice, error) {
 	srv, err := s.open()
 	if err != nil {
@@ -263,20 +263,14 @@ func (s *Service) Connect(id string) error {
 	return s.edit(id, func(srv *Server, fp identity.Fingerprint) error { return srv.Connect(fp) })
 }
 
-func (s *Service) AddDevice(code string) (AddResult, error) {
+// ConnectAddress does the same for a computer known by its IP address, and
+// returns its id in Nearby.
+func (s *Service) ConnectAddress(address string) (string, error) {
 	srv, err := s.open()
 	if err != nil {
-		return AddResult{}, err
+		return "", err
 	}
-	return srv.AddDevice(code)
-}
-
-func (s *Service) ChooseDevice(id string) (AddResult, error) {
-	srv, err := s.open()
-	if err != nil {
-		return AddResult{}, err
-	}
-	return srv.ChooseDevice(id)
+	return srv.ConnectAddress(srv.ctx, address)
 }
 
 func (s *Service) RenameDevice(id, name string) error {

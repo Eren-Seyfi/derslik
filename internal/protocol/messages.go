@@ -7,22 +7,22 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 	"unicode"
 	"unicode/utf8"
 )
 
 // Version changes whenever the two sides can no longer talk to each other.
-const Version = 3
+const Version = 4
 
 const (
 	MaxText  = 16 << 10
 	MaxFrame = 4 << 20
 
-	MaxName      = 64
-	MaxWidth     = 7680
-	MaxHeight    = 4320
-	MaxFPS       = 30
-	maxPakeBytes = 1024
+	MaxName   = 64
+	MaxWidth  = 7680
+	MaxHeight = 4320
+	MaxFPS    = 30
 )
 
 // Direction says who sent a message; each side only accepts the other's types.
@@ -136,6 +136,10 @@ type (
 	BroadcastStop struct {
 		BroadcastID uint32 `json:"broadcastId"`
 	}
+	// BroadcastAlive comes every second: the screen is still the last picture.
+	BroadcastAlive struct {
+		BroadcastID uint32 `json:"broadcastId"`
+	}
 	// BroadcastShowing tells whether the student's screen shows the broadcast.
 	BroadcastShowing struct {
 		BroadcastID uint32 `json:"broadcastId"`
@@ -151,28 +155,28 @@ const (
 	ReasonTimeout   = "timeout" // control only: the teacher went silent
 )
 
-// Pairing messages.
+// Pairing messages. They follow an approval on the student's screen; both ends
+// know each other's fingerprint by then.
 type (
 	PairHello struct {
 		Protocol int    `json:"protocol"`
 		Hostname string `json:"hostname"`
-		Prefix   string `json:"prefix"`
+		Request  string `json:"request"` // the one that was approved
 	}
-	PakeA struct {
-		Data     []byte `json:"data"`
+	PairAccept struct {
 		Hostname string `json:"hostname"`
 	}
-	PakeB struct {
-		Data []byte `json:"data"`
-	}
-	PakeC struct {
-		Data []byte `json:"data"`
-	}
-	PairWait struct {
-		Seconds int `json:"seconds"`
-	}
+	// PairDone says that the student has stored its teacher.
 	PairDone struct{}
 )
+
+// RequestLen is the length of a request id, made by crypto/rand.Text.
+const RequestLen = 26
+
+// SaveLimit is how long the student may take to store the teacher. It covers
+// the administrator prompt, which Windows itself gives up after two minutes,
+// and the question after it.
+const SaveLimit = 200 * time.Second
 
 func (Hello) kind() string            { return "hello" }
 func (Welcome) kind() string          { return "welcome" }
@@ -188,12 +192,10 @@ func (ControlStopped) kind() string   { return "control_stopped" }
 func (Input) kind() string            { return "input" }
 func (BroadcastStart) kind() string   { return "broadcast_start" }
 func (BroadcastStop) kind() string    { return "broadcast_stop" }
+func (BroadcastAlive) kind() string   { return "broadcast_alive" }
 func (BroadcastShowing) kind() string { return "broadcast_showing" }
 func (PairHello) kind() string        { return "pair_hello" }
-func (PakeA) kind() string            { return "pake_a" }
-func (PakeB) kind() string            { return "pake_b" }
-func (PakeC) kind() string            { return "pake_c" }
-func (PairWait) kind() string         { return "pair_wait" }
+func (PairAccept) kind() string       { return "pair_accept" }
 func (PairDone) kind() string         { return "pair_done" }
 
 func check(ok bool, field string) error {
@@ -255,6 +257,7 @@ func (e InputEvent) Validate() error {
 }
 func (m BroadcastStart) Validate() error   { return check(m.BroadcastID > 0, "broadcastId") }
 func (m BroadcastStop) Validate() error    { return check(m.BroadcastID > 0, "broadcastId") }
+func (m BroadcastAlive) Validate() error   { return check(m.BroadcastID > 0, "broadcastId") }
 func (m BroadcastShowing) Validate() error { return check(m.BroadcastID > 0, "broadcastId") }
 func (m WatchStarted) Validate() error     { return check(m.WatchID > 0, "watchId") }
 func (m WatchStop) Validate() error        { return check(m.WatchID > 0, "watchId") }
@@ -264,19 +267,10 @@ func (m WatchStopped) Validate() error {
 }
 func (m PairHello) Validate() error {
 	return errors.Join(check(m.Protocol > 0, "protocol"),
-		check(ValidName(m.Hostname), "hostname"), check(len(m.Prefix) == 2, "prefix"))
+		check(ValidName(m.Hostname), "hostname"), check(len(m.Request) == RequestLen, "request"))
 }
-func (m PakeA) Validate() error {
-	return errors.Join(checkPake(m.Data), check(ValidName(m.Hostname), "hostname"))
-}
-func (m PakeB) Validate() error { return checkPake(m.Data) }
-func (m PakeC) Validate() error { return checkPake(m.Data) }
-func (m PairWait) Validate() error {
-	return check(m.Seconds >= 0 && m.Seconds <= 3600, "seconds")
-}
-func (PairDone) Validate() error { return nil }
-
-func checkPake(b []byte) error { return check(len(b) > 0 && len(b) <= maxPakeBytes, "data") }
+func (m PairAccept) Validate() error { return check(ValidName(m.Hostname), "hostname") }
+func (PairDone) Validate() error     { return nil }
 
 // ValidName accepts a short, printable, single-line name.
 func ValidName(s string) bool {
@@ -309,9 +303,10 @@ var decoders = map[Direction]map[string]func([]byte) (Message, error){
 		"control_started": into[ControlStarted], "control_stopped": into[ControlStopped], "broadcast_showing": into[BroadcastShowing]},
 	FromTeacher: {"welcome": into[Welcome], "watch_start": into[WatchStart], "watch_stop": into[WatchStop],
 		"watch_view": into[WatchView], "control_start": into[ControlStart], "control_stop": into[ControlStop], "input": into[Input],
-		"broadcast_start": into[BroadcastStart], "broadcast_stop": into[BroadcastStop]},
-	PairFromStudent: {"pair_hello": into[PairHello], "pake_b": into[PakeB], "pair_wait": into[PairWait], "pair_done": into[PairDone]},
-	PairFromTeacher: {"pake_a": into[PakeA], "pake_c": into[PakeC]},
+		"broadcast_start": into[BroadcastStart], "broadcast_stop": into[BroadcastStop],
+		"broadcast_alive": into[BroadcastAlive]},
+	PairFromStudent: {"pair_hello": into[PairHello], "pair_done": into[PairDone]},
+	PairFromTeacher: {"pair_accept": into[PairAccept]},
 }
 
 func into[T Message](data []byte) (Message, error) {

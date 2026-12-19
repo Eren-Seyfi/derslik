@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"derslik/internal/identity"
 	"derslik/internal/teacher"
 )
 
@@ -105,4 +106,19 @@ func auditEvents(t *testing.T, dir string) string {
 		names = append(names, e.Event)
 	}
 	return strings.Join(names, " ")
+}
+
+// Every user of the teacher's computer can write to its directory.
+func TestSwappedIdentityGivesNoBackup(t *testing.T) {
+	l := newLab(t)
+	own, err := identity.Generate()
+	l.ok(err)
+	l.ok(identity.SaveVault(filepath.Join(l.dir, "identity.json"), own, "saldırgan-parolası"))
+	l.file = filepath.Join(t.TempDir(), "yedek.sinifyedek")
+	if _, err := l.svc.SaveBackup("saldırgan-parolası", backupPassword); err == nil {
+		t.Fatal("the running identity was handed out")
+	}
+	if _, err := os.Stat(l.file); err == nil {
+		t.Fatal("a file was written")
+	}
 }

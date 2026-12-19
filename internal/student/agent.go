@@ -54,6 +54,7 @@ type Agent struct {
 	Indicator Indicator
 	Projector Projector
 	Keyboard  *input.Keyboard
+	Pointer   Pointer
 	Log       *slog.Logger
 	OnStatus  func(Status)
 
@@ -66,14 +67,17 @@ type Agent struct {
 	InputTimeout time.Duration
 	// PictureTimeout hides a broadcast that sends nothing.
 	PictureTimeout time.Duration
+
+	wake chan struct{}
 }
 
 // NewAgent fills in the production settings.
-func NewAgent(store Store, hostname string, c capture.Capturer, inj input.Injector, ind Indicator, pro Projector, log *slog.Logger) *Agent {
+func NewAgent(store Store, hostname string, c capture.Capturer, inj input.Injector, ptr Pointer, ind Indicator, pro Projector, log *slog.Logger) *Agent {
 	policy := netguard.Default()
 	return &Agent{
 		Store: store, Hostname: hostname, Policy: policy, Capturer: c, Indicator: ind, Projector: pro, Log: log,
 		Keyboard:       input.NewKeyboard(inj),
+		Pointer:        ptr,
 		Seeker:         discovery.Seeker{Port: netguard.UDPPort, Policy: policy},
 		OnStatus:       func(Status) {},
 		RecheckPairing: 2 * time.Second,
@@ -81,6 +85,15 @@ func NewAgent(store Store, hostname string, c capture.Capturer, inj input.Inject
 		Wait:           backoff.Reconnect,
 		InputTimeout:   inputTimeout,
 		PictureTimeout: pictureTimeout,
+		wake:           make(chan struct{}, 1),
+	}
+}
+
+// Wake makes a waiting agent connect now. A working connection stays.
+func (a *Agent) Wake() {
+	select {
+	case a.wake <- struct{}{}:
+	default:
 	}
 }
 
@@ -90,8 +103,13 @@ func (a *Agent) Run(ctx context.Context) {
 	for ctx.Err() == nil {
 		round, cancel := context.WithCancel(ctx)
 		go a.cancelOnNewPairing(round, cancel)
-		wait := a.round(round, &failures)
-		sleep(round, wait)
+		wait := time.NewTimer(a.round(round, &failures))
+		select {
+		case <-round.Done():
+		case <-wait.C:
+		case <-a.wake:
+		}
+		wait.Stop()
 		if round.Err() != nil {
 			failures = 0
 		}
@@ -155,7 +173,7 @@ func (a *Agent) logError(msg string, err error) {
 // connect finds and dials the teacher. Everybody may answer a broadcast, so
 // the answers are tried side by side until one proves to be our teacher.
 func (a *Agent) connect(ctx context.Context, id *identity.Identity, rec *Record) (*transport.Conn, error) {
-	cfg, err := identity.SessionClient(id, rec.Teacher)
+	cfg, err := identity.Client(id, rec.Teacher)
 	if err != nil {
 		return nil, err
 	}
@@ -258,7 +276,7 @@ func (a *Agent) session(ctx context.Context, c *transport.Conn) error {
 		if f != nil {
 			// Pictures of a stopped broadcast may still be on their way.
 			if cast != nil && f.ID == cast.id {
-				cast.pictures.Put(f.JPEG)
+				cast.put(f.Picture)
 			}
 			continue
 		}
@@ -292,6 +310,10 @@ func (a *Agent) session(ctx context.Context, c *transport.Conn) error {
 		case protocol.BroadcastStart:
 			cast.stop()
 			cast = a.startBroadcast(ctx, c, m.BroadcastID)
+		case protocol.BroadcastAlive:
+			if cast != nil && m.BroadcastID == cast.id {
+				cast.alive()
+			}
 		case protocol.BroadcastStop:
 			if cast != nil && m.BroadcastID == cast.id {
 				cast.stop()
@@ -320,7 +342,7 @@ func (r *running) stop() {
 func (a *Agent) startWatch(session context.Context, c frameConn, m protocol.WatchView) *running {
 	ctx, cancel := context.WithCancel(session)
 	r := &running{id: m.WatchID, view: newView(m), cancel: cancel, done: make(chan struct{})}
-	r.control = &control{ctx: ctx, session: session, conn: c, indicator: a.Indicator, keyboard: a.Keyboard, log: a.Log, timeout: a.InputTimeout,
+	r.control = &control{ctx: ctx, session: session, conn: c, indicator: a.Indicator, keyboard: a.Keyboard, pointer: a.Pointer, log: a.Log, timeout: a.InputTimeout,
 		onChange: func(active bool) {
 			if active {
 				a.OnStatus(StatusControlled)

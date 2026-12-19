@@ -74,6 +74,7 @@ type lab struct {
 	net     student.Network
 	session int
 	udp     int
+	pairing int
 	file    string // what PickFile returns
 	frames  atomic.Int64
 	hostile []netip.Addr
@@ -82,7 +83,7 @@ type lab struct {
 }
 
 func newLab(t *testing.T) *lab {
-	l := &lab{T: t, dir: t.TempDir(), session: freePort(t), udp: freePort(t), screen: &desk{}}
+	l := &lab{T: t, dir: t.TempDir(), session: freePort(t), udp: freePort(t), pairing: freePort(t), screen: &desk{}}
 	l.net = student.Network{Policy: policy, Seeker: discovery.Seeker{Port: uint16(l.udp), Policy: policy,
 		Targets: func() []netip.Addr { return []netip.Addr{netip.MustParseAddr("127.0.0.1")} }}}
 	l.open()
@@ -95,7 +96,7 @@ func newLab(t *testing.T) *lab {
 
 // reopen starts the teacher program on the same network with other files.
 func (l *lab) reopen(dir string) *lab {
-	n := &lab{T: l.T, dir: dir, session: l.session, udp: l.udp, net: l.net, screen: &desk{}}
+	n := &lab{T: l.T, dir: dir, session: l.session, udp: l.udp, pairing: l.pairing, net: l.net, screen: &desk{}}
 	n.open()
 	return n
 }
@@ -103,7 +104,7 @@ func (l *lab) reopen(dir string) *lab {
 func (l *lab) open() {
 	var err error
 	l.svc, err = teacher.NewService(teacher.ServerConfig{Dir: l.dir, Hostname: "OGRETMEN", Host: "127.0.0.1",
-		Ports: teacher.Ports{UDP: l.udp, Session: l.session}, Policy: policy, Log: slog.New(slog.DiscardHandler),
+		Ports: teacher.Ports{UDP: l.udp, Session: l.session, Pairing: l.pairing}, Policy: policy, Log: slog.New(slog.DiscardHandler),
 		OnChange: func() {}, OnFrame: func(string, uint32) { l.frames.Add(1) },
 		Screen: l.screen, OnBroadcast: func(on bool) { l.screen.covered.Store(on); l.onAir.Add(1) },
 		Covered:  func() bool { return l.screen.covered.Load() && !l.screen.exposed.Load() },
@@ -180,6 +181,7 @@ type pupil struct {
 	wall   *wall
 	status atomic.Value
 	stop   context.CancelFunc
+	agent  atomic.Pointer[student.Agent]
 }
 
 func (l *lab) pupil(name string) *pupil {
@@ -201,32 +203,45 @@ func (l *lab) pairMode(p *pupil, onAsked func()) *student.PairMode {
 	return pm
 }
 
-// pair runs --pair on the pupil and types its code on the teacher.
+// pair connects the pupil the way people do: the teacher asks, the person at
+// the student computer approves, and nothing else.
 func (l *lab) pair(p *pupil) {
 	l.Helper()
 	pm := l.pairMode(p, func() {})
-	pm.ShowCode()
+	pm.OnPaired = func() {
+		if a := p.agent.Load(); a != nil {
+			a.Wake()
+		}
+	}
 	ctx, cancel := context.WithCancel(l.Context())
 	defer cancel()
 	go pm.Run(ctx)
 	l.ok(l.svc.OpenAdding())
-	r, err := l.svc.AddDevice(strings.ToLower(pm.State().Code))
-	if err != nil || r.Added != p.name {
-		l.Fatalf("pairing %s: %+v, %v", p.name, r, err)
-	}
-	if s := pm.State(); s.PairedName != "OGRETMEN" || s.Code != "" {
+	eventually(l.T, p.name+" listed", func() bool { return l.nearby(p.name).ID != "" })
+	l.ok(l.svc.Connect(l.nearby(p.name).ID))
+	l.approve(pm)
+	eventually(l.T, p.name+" added", func() bool { return l.nearby(p.name).State == teacher.AskAdded })
+	if s := pm.State(); s.PairedName != "OGRETMEN" || s.Request != "" {
 		l.Fatalf("pair screen: %+v", s)
 	}
 }
 
+// approve presses the button once the question is on screen.
+func (l *lab) approve(pm *student.PairMode) {
+	l.Helper()
+	eventually(l.T, "question", func() bool { return pm.State().Request == "OGRETMEN" })
+	pm.Approve(pm.State().RequestID)
+}
+
 func (l *lab) run(p *pupil) {
-	a := student.NewAgent(p.store, p.name, p.cam, p.hands, p.ind, p.wall, slog.New(slog.DiscardHandler))
+	a := student.NewAgent(p.store, p.name, p.cam, p.hands, p.hands, p.ind, p.wall, slog.New(slog.DiscardHandler))
 	a.Policy, a.Seeker = policy, l.net.Seeker
 	a.OnStatus = func(s student.Status) { p.status.Store(s) }
 	a.Wait = func(int) time.Duration { return 50 * time.Millisecond }
 	a.RecheckPairing = 100 * time.Millisecond
 	a.InputTimeout = 1500 * time.Millisecond
 	a.PictureTimeout = 1500 * time.Millisecond
+	p.agent.Store(a)
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	go func() { a.Run(ctx); close(done) }()
@@ -364,7 +379,7 @@ func TestRemovedStudentIsRejected(t *testing.T) {
 	if p.ind.Visible() || len(l.svc.State().Devices) != 0 {
 		t.Fatal("still watched after removal")
 	}
-	// --pair brings it back without a restart, despite the long wait.
+	// A new approval brings it back without a restart, despite the long wait.
 	l.pair(p)
 	l.status("PC-A", teacher.StatusWatching)
 }
@@ -411,43 +426,20 @@ func TestNamesAndOrderSurviveRestart(t *testing.T) {
 	}
 }
 
-func TestAddDeviceErrors(t *testing.T) {
-	l := newLab(t)
-	if _, err := l.svc.AddDevice("K7M-4XP"); err == nil {
-		t.Fatal("adding while the screen is closed")
-	}
-	p := l.pupil("PC-A")
-	pm := l.pairMode(p, func() {})
-	pm.ShowCode()
-	go pm.Run(t.Context())
-	l.ok(l.svc.OpenAdding())
-	if _, err := l.svc.AddDevice("K7"); err == nil {
-		t.Fatal("short code accepted")
-	}
-	code := pm.State().Code // right prefix, wrong secret
-	wrong := code[:3] + "-222"
-	if wrong == code {
-		wrong = code[:3] + "-333"
-	}
-	if _, err := l.svc.AddDevice(wrong); err == nil || !strings.Contains(err.Error(), "hatalı") {
-		t.Fatalf("wrong code: %v", err)
-	}
-	if rec, err := p.store.Pairing(); rec != nil || err != nil || len(l.svc.State().Devices) != 0 {
-		t.Fatal("a wrong code stored something")
-	}
-	// Finding the computer takes longer than the first wait, so a corrected
-	// code simply works.
-	if r, err := l.svc.AddDevice(code); err != nil || r.Added != "PC-A" {
-		t.Fatalf("corrected code: %+v, %v", r, err)
-	}
-}
-
-func (l *lab) dial(id *identity.Identity) (*transport.Conn, error) {
+func (l *lab) teacher() identity.Fingerprint {
 	var vault struct{ Certificate []byte }
 	data, err := os.ReadFile(filepath.Join(l.dir, "identity.json"))
 	l.ok(err)
 	l.ok(json.Unmarshal(data, &vault))
-	cfg, err := identity.SessionClient(id, identity.Fingerprint(sha(vault.Certificate)))
+	return sha(vault.Certificate)
+}
+
+func (l *lab) pairPort() netip.AddrPort {
+	return netip.AddrPortFrom(netip.MustParseAddr("127.0.0.1"), uint16(l.pairing))
+}
+
+func (l *lab) dial(id *identity.Identity) (*transport.Conn, error) {
+	cfg, err := identity.Client(id, l.teacher())
 	l.ok(err)
 	c, _, err := transport.Dial(l.Context(), netip.MustParseAddrPort(net.JoinHostPort("127.0.0.1", itoa(l.session))), cfg, policy, protocol.FromTeacher)
 	return c, err
@@ -501,7 +493,7 @@ func TestStuckStudentDoesNotBlockOthers(t *testing.T) {
 	}
 }
 
-// Roles stay separate, and only the pairing package touches the PAKE library.
+// Roles stay separate.
 func TestPackageBoundaries(t *testing.T) {
 	out, err := exec.Command("go", "list", "-f", `{{.ImportPath}}:{{join .Imports " "}}`, "derslik/...").Output()
 	if err != nil {
@@ -512,8 +504,7 @@ func TestPackageBoundaries(t *testing.T) {
 		for imp := range strings.FieldsSeq(imports) {
 			switch {
 			case pkg == "derslik/internal/student" && imp == "derslik/internal/teacher",
-				pkg == "derslik/internal/teacher" && imp == "derslik/internal/student",
-				strings.HasSuffix(imp, "/cpace") && pkg != "derslik/internal/pairing":
+				pkg == "derslik/internal/teacher" && imp == "derslik/internal/student":
 				t.Errorf("%s imports %s", pkg, imp)
 			}
 		}

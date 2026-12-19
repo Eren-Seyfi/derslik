@@ -20,7 +20,11 @@ type hands struct {
 	mu        sync.Mutex
 	events    []string
 	uncovered int
+	red       bool // the cursor
 }
+
+func (h *hands) Mark(on bool) { h.mu.Lock(); h.red = on; h.mu.Unlock() }
+func (h *hands) isRed() bool  { h.mu.Lock(); defer h.mu.Unlock(); return h.red }
 
 func (h *hands) add(format string, args ...any) error {
 	h.ind.mu.Lock()
@@ -75,6 +79,7 @@ func controlled(t *testing.T) (*lab, *pupil) {
 	}
 	l.ok(l.svc.StartControl())
 	l.control(teacher.ControlOn)
+	eventually(t, "red cursor", p.hands.isRed)
 	return l, p
 }
 
@@ -187,6 +192,7 @@ func TestKeysAreReleased(t *testing.T) {
 			eventually(t, "key down", p.hands.has("key 1d down"))
 			end(l, p)
 			eventually(t, "key up", p.hands.has("key 1d down", "key 1d up"))
+			eventually(t, "own cursor back", func() bool { return !p.hands.isRed() })
 			if p.hands.uncovered != 0 {
 				t.Fatal("input without the right notice")
 			}

@@ -11,7 +11,6 @@ import (
 
 	"derslik/internal/config"
 	"derslik/internal/netguard"
-	"derslik/internal/pairing"
 	"derslik/internal/protocol"
 	"derslik/internal/student"
 )
@@ -21,7 +20,7 @@ import (
 // directory that only administrators may write. The two steps that do need
 // rights run in short programs of their own that open no window.
 
-// pairWindow shows the code and a teacher's request for approval.
+// pairWindow shows a teacher's request for approval.
 type pairWindow struct {
 	window *application.WebviewWindow
 	pair   *student.PairMode
@@ -41,6 +40,22 @@ func newPairWindow(app *application.App, pair *student.PairMode, visible bool) *
 		pair.SetOpen(false)
 	})
 	return &pairWindow{w, pair}
+}
+
+// closeSoon hides the window after the good news has been read.
+func (p *pairWindow) closeSoon() {
+	time.AfterFunc(5*time.Second, func() {
+		if p.pair.State().PairedName != "" { // not replaced by a new question
+			p.window.Hide()
+			p.pair.SetOpen(false)
+		}
+	})
+}
+
+// invite opens the window for the person at the screen.
+func (p *pairWindow) invite() {
+	p.pair.Invite()
+	p.show()
 }
 
 func (p *pairWindow) show() {
@@ -68,10 +83,14 @@ func prepareStudent(opts config.Options) error {
 	return createIdentity(student.Store{Dir: opts.StudentDir()})
 }
 
-// savePairing returns the function that stores a proven teacher. Students may
-// not change their teacher, so Windows asks for an administrator.
+// savePairing returns the function that stores an approved teacher. The first
+// one needs nothing but the approval. Students may not change their teacher
+// afterwards, so for that Windows asks for an administrator.
 func savePairing(store student.Store) func(student.Record) error {
 	return func(r student.Record) error {
+		if old, err := store.Pairing(); err == nil && old == nil && store.SaveFirst(r) == nil {
+			return nil
+		}
 		if elevated() {
 			return store.SavePairing(r)
 		}
@@ -109,7 +128,7 @@ func saveRequested(opts config.Options) error {
 	if !confirm(saveQuestion(rec, old)) {
 		return ErrDeclined
 	}
-	if time.Since(rec.PairedAt) > pairing.SaveLimit { // the teacher has given up
+	if time.Since(rec.PairedAt) > protocol.SaveLimit { // the teacher has given up
 		return errors.New("Süre doldu. Eşleştirmeyi baştan başlatın.")
 	}
 	return store.SavePairing(rec)
@@ -117,7 +136,7 @@ func saveRequested(opts config.Options) error {
 
 func saveQuestion(rec student.Record, old *student.Record) string {
 	q := "Bu bilgisayar şu öğretmene bağlanacak:\n\n" + rec.TeacherName + "\nParmak izi: " + rec.Teacher.Display() +
-		"\n\nÖğretmen bu ekranı izleyebilecek ve kontrol edebilecek. Parmak izi, öğretmen bilgisayarındaki “Ağdaki cihazlar” penceresinde yazanla aynı olmalı."
+		"\n\nÖğretmen bu ekranı izleyebilecek ve kontrol edebilecek. Parmak izi, öğretmen bilgisayarındaki “Ağı tara” penceresinde yazanla aynı olmalı."
 	if old != nil && old.Teacher != rec.Teacher {
 		q += "\n\nŞu anki öğretmen değişecek: " + old.TeacherName
 	}

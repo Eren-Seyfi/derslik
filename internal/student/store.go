@@ -3,6 +3,7 @@
 package student
 
 import (
+	"encoding/json"
 	"errors"
 	"io/fs"
 	"net/netip"
@@ -23,15 +24,22 @@ type Record struct {
 	PairedAt    time.Time            `json:"pairedAt"`
 }
 
-// Store is the student data directory. In normal mode it is only read.
+// Store is the student data directory. In normal mode it is only read, except
+// for the first teacher, see SaveFirst.
 type Store struct{ Dir string }
 
 func (s Store) identityPath() string { return filepath.Join(s.Dir, "identity.json") }
 func (s Store) pairingPath() string  { return filepath.Join(s.Dir, "pairing.json") }
+func (s Store) firstPath() string {
+	return filepath.Join(s.Dir, config.FirstPairingDir, "pairing.json")
+}
 
 // Prepare creates the directory and repairs its permissions. Needs administrator rights.
 func (s Store) Prepare() error {
-	return acl.Dir(s.Dir, s.identityPath(), s.pairingPath())
+	if err := acl.Dir(s.Dir, s.identityPath(), s.pairingPath()); err != nil {
+		return err
+	}
+	return acl.FirstDir(filepath.Dir(s.firstPath()))
 }
 
 // CreateIdentity loads the identity, making one if there is none. Needs
@@ -46,10 +54,19 @@ func (s Store) CreateIdentity() (*identity.Identity, error) {
 
 func (s Store) Identity() (*identity.Identity, error) { return identity.LoadMachine(s.identityPath()) }
 
-// Pairing returns nil without an error if this computer is not paired.
+// Pairing returns nil without an error if this computer is not paired. What an
+// administrator stored counts more than the first teacher.
 func (s Store) Pairing() (*Record, error) {
+	r, err := readRecord(s.pairingPath())
+	if r == nil && err == nil {
+		r, err = readRecord(s.firstPath())
+	}
+	return r, err
+}
+
+func readRecord(path string) (*Record, error) {
 	var r Record
-	err := config.ReadJSON(s.pairingPath(), &r)
+	err := config.ReadJSON(path, &r)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
 	}
@@ -62,6 +79,23 @@ func (s Store) Pairing() (*Record, error) {
 	return &r, nil
 }
 
+// SaveFirst stores the first teacher of this computer. It needs no
+// administrator, because it can only happen once: the file cannot be replaced,
+// see acl.FirstDir.
+func (s Store) SaveFirst(r Record) error {
+	data, err := json.Marshal(r)
+	if err != nil {
+		return err
+	}
+	f, err := os.OpenFile(s.firstPath(), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+	if err != nil {
+		return err
+	}
+	_, err = f.Write(data)
+	return errors.Join(err, f.Sync(), f.Close())
+}
+
+// SavePairing stores any teacher. Needs administrator rights.
 func (s Store) SavePairing(r Record) error {
 	if err := config.WriteJSON(s.pairingPath(), r); err != nil {
 		return err
@@ -69,11 +103,12 @@ func (s Store) SavePairing(r Record) error {
 	return acl.File(s.pairingPath())
 }
 
-// stamp changes whenever the pairing file is replaced.
-func (s Store) stamp() string {
-	fi, err := os.Stat(s.pairingPath())
-	if err != nil {
-		return ""
+// stamp changes whenever the teacher does.
+func (s Store) stamp() (stamp string) {
+	for _, path := range []string{s.pairingPath(), s.firstPath()} {
+		if fi, err := os.Stat(path); err == nil {
+			stamp += path + fi.ModTime().String()
+		}
 	}
-	return fi.ModTime().String()
+	return stamp
 }
