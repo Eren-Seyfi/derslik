@@ -64,12 +64,17 @@ func runStudent(assets fs.FS, icon, trayIcon []byte, opts config.Options) error 
 	rec, _ := store.Pairing()
 	window = newPairWindow(app, pair, opts.Pair || (rec == nil && !opts.Background))
 
-	// There is no "quit" in the menu.
+	// The released program has no "quit" in the menu; a development build has,
+	// so that it can be closed while trying things out.
 	menu := app.NewMenu()
 	status := menu.Add(trayText[student.StatusSearching]).SetEnabled(false)
 	menu.Add("Öğretmenle eşleştir").OnClick(func(*application.Context) { window.invite() })
+	if config.Development() {
+		menu.AddSeparator()
+		menu.Add("Kapat (geliştirme sürümü)").OnClick(func(*application.Context) { app.Quit() })
+	}
 	tray := app.SystemTray.New().SetIcon(trayIcon).SetMenu(menu)
-	tray.SetTooltip("Sınıf")
+	tray.SetTooltip(trayTitle)
 
 	notice := newIndicator(app, page, cast)
 	pointer := cursor.NewPointer(log)
@@ -86,7 +91,7 @@ func runStudent(assets fs.FS, icon, trayIcon []byte, opts config.Options) error 
 	agent.OnStatus = func(s student.Status) {
 		status.SetLabel(trayText[s])
 		menu.Update()
-		tray.SetTooltip("Sınıf: " + trayText[s])
+		tray.SetTooltip(trayTitle + ": " + trayText[s])
 	}
 	onStarted(app, func() {
 		go func() {
@@ -99,6 +104,9 @@ func runStudent(assets fs.FS, icon, trayIcon []byte, opts config.Options) error 
 }
 
 const eventIndicator = "indicator:mode"
+
+// trayTitle says when the program is a development build.
+var trayTitle = map[bool]string{false: "Sınıf", true: "Sınıf (geliştirme)"}[config.Development()]
 
 // IndicatorPage lets the notice's page ask what to say and report that the
 // text is on screen.

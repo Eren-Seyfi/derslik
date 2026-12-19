@@ -22,6 +22,21 @@ func TestDeveloperFlagsFollowBuild(t *testing.T) {
 	}
 }
 
+// A plain build is the released program; the Makefile sets BuildMode from .env.
+// SINIF_WANT_MODE lets a run built with -ldflags check that the flag arrived.
+func TestBuildMode(t *testing.T) {
+	want := os.Getenv("SINIF_WANT_MODE")
+	if want == "" {
+		want = "production"
+	}
+	if BuildMode != want {
+		t.Fatalf("BuildMode %q, want %q", BuildMode, want)
+	}
+	if Development() != (want == "development" || DevBuild) {
+		t.Fatalf("Development() = %v", Development())
+	}
+}
+
 func TestReadRole(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "role.json")
 	if _, err := readRole(path); err == nil {

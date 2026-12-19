@@ -121,6 +121,7 @@ func (s *Service) RestoreBackup(backupPassword, password string) error {
 		return err
 	}
 	s.failures, s.retryAt, s.backup = 0, time.Time{}, ""
+	s.remember(id)
 	if err := s.start(id); err != nil {
 		return err
 	}

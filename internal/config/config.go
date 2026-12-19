@@ -21,11 +21,21 @@ const (
 func (r Role) Valid() bool { return r == RoleStudent || r == RoleTeacher }
 
 // Version is the application version shown to the other side.
-var Version = "0.9.0"
+var Version = "0.9.1"
 
 // PortableRole is set at build time, with -ldflags "-X derslik/internal/config.PortableRole=student",
 // for a copy that runs without setup. Its role cannot be changed.
 var PortableRole string
+
+// BuildMode is "development" in a build for trying things out, set with
+// -ldflags "-X derslik/internal/config.BuildMode=development" from BUILD_MODE in
+// .env. It only adds a way to close the student program; paths and security
+// stay as in the released program.
+var BuildMode = "production"
+
+// Development says whether the program may be closed from its tray menu: in a
+// development build, and in the Linux developer program.
+func Development() bool { return BuildMode == "development" || DevBuild }
 
 type Options struct {
 	Role    Role

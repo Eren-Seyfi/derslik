@@ -45,9 +45,13 @@ func TestScanAskApprove(t *testing.T) {
 		t.Fatal("asked by the scan alone")
 	}
 
-	// Both are asked at the same time.
-	l.ok(l.svc.Connect(l.nearby("PC-B").ID))
-	l.ok(l.svc.Connect(l.nearby("PC-A").ID))
+	// Both are asked at the same time; a computer not seen is counted.
+	gone := strings.Repeat("ab", 32)
+	failed, err := l.svc.ConnectMany([]string{l.nearby("PC-B").ID, l.nearby("PC-A").ID, gone, "x"})
+	l.ok(err)
+	if failed != 2 {
+		t.Fatalf("%d failed", failed)
+	}
 	for _, pm := range []*student.PairMode{pa, pb} {
 		eventually(t, "question", func() bool { return pm.State().Request == "OGRETMEN" })
 		if st := pm.State(); st.RequestPrint != l.svc.State().Fingerprint || st.RequestFrom != "127.0.0.1" {

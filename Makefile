@@ -3,8 +3,24 @@
 #             make kurulum  (kurulum dosyası: bin/kurulum/SinifKurulum.exe)
 DEV_TAGS := sinifdev
 DATA     := .devdata
+
+# Windows derlemelerinin kipi .env'deki BUILD_MODE'dan gelir (bkz. .env.example).
+-include .env
+BUILD_MODE ?= production
+ifeq ($(filter $(BUILD_MODE),production development),)
+$(error BUILD_MODE "$(BUILD_MODE)" olamaz: production veya development yazın)
+endif
+MODE_FLAG := -X derslik/internal/config.BuildMode=$(BUILD_MODE)
 .NOTPARALLEL:
-.PHONY: bindings frontend dev dev-teacher dev-student dev-pair test check windows kurulum
+.PHONY: mode bindings frontend dev dev-teacher dev-student dev-pair test check windows kurulum
+
+# Geliştirme sürümü okullara dağıtılmamalı; derlerken açıkça söylenir.
+mode:
+ifeq ($(BUILD_MODE),development)
+	@echo "*** GELİŞTİRME SÜRÜMÜ derleniyor (BUILD_MODE=development). Okullara dağıtmayın. ***"
+else
+	@echo "Yayın sürümü derleniyor (BUILD_MODE=production)."
+endif
 
 bindings:
 	wails3 generate bindings -ts -silent -f "-tags=$(DEV_TAGS)" . ./internal/shell
@@ -32,15 +48,15 @@ test:
 	go test -tags $(DEV_TAGS) ./internal/config
 	cd frontend && npm test --silent
 
-GO_WINDOWS := CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -tags production -ldflags "-s -w -H windowsgui"
+GO_WINDOWS := CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -tags production -ldflags "-s -w -H windowsgui $(MODE_FLAG)"
 # Kurulumsuz çalışan kopya: rol dosyanın içindedir.
-GO_PORTABLE = CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -tags production -ldflags "-s -w -H windowsgui -X derslik/internal/config.PortableRole=$(1)"
+GO_PORTABLE = CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -tags production -ldflags "-s -w -H windowsgui $(MODE_FLAG) -X derslik/internal/config.PortableRole=$(1)"
 PAYLOAD    := cmd/setup/payload
 # Microsoft'un "Evergreen Standalone Installer x64" dosyası. Repoya girmez; kurulum belgesine bakın.
 WEBVIEW2   := build/webview2/MicrosoftEdgeWebView2RuntimeInstallerX64.exe
 
 # bin/ altında yalnızca kurulumsuz çalışan iki dosya kalır.
-windows: frontend
+windows: frontend mode
 	wails3 generate syso -arch amd64 -icon build/icon.ico -manifest build/sinif.exe.manifest -info build/info.json -out rsrc_windows_amd64.syso
 	rm -f bin/*.exe
 	$(call GO_PORTABLE,teacher) -o bin/Ogretmen.exe .
@@ -48,7 +64,7 @@ windows: frontend
 
 # Kurulum dosyası bin/kurulum/ altına çıkar. Kurulum programı iki kez derlenir:
 # boş hali kaldir.exe, dolu hali SinifKurulum.exe olur. Ara dosyalar payload'da kalmaz.
-kurulum: frontend
+kurulum: frontend mode
 	wails3 generate syso -arch amd64 -icon build/icon.ico -manifest build/sinif.exe.manifest -info build/info.json -out rsrc_windows_amd64.syso
 	wails3 generate syso -arch amd64 -icon build/icon.ico -manifest build/kurulum.exe.manifest -info build/kurulum.json -out cmd/setup/rsrc_windows_amd64.syso
 	rm -f $(PAYLOAD)/*.exe

@@ -8,7 +8,7 @@ Bu belge, programı okul bilgisayarlarına kuran kişi içindir. Windows 10 veya
 
 1. Dosyaya çift tıklayın ve Windows izin isteyince **Evet** deyin. Windows "kişisel bilgisayarınızı korudu" derse **Ek bilgi**, sonra **Yine de çalıştır**a basın. Program imzalı olmadığı için bu uyarı çıkar.
 2. **Öğretmen bilgisayarı** veya **Öğrenci bilgisayarı**nı seçin.
-3. Öğretmen bilgisayarında program açılınca bir parola belirleyin. Bu parola unutulursa ve yedek yoksa bütün öğrenci bilgisayarlarının yeniden eşleştirilmesi gerekir.
+3. Öğretmen bilgisayarında program açılınca bir parola belirleyin. Bu parola unutulursa ve yedek yoksa bütün öğrenci bilgisayarlarının yeniden eşleştirilmesi gerekir. Bilgisayar parolayı hatırlar, program sonraki açılışlarda sormaz; o bilgisayarda öğretmen programını açan herkes sınıfı yönetebilir. Parolanın yeniden sorulması için programdaki **Oturumu kapat**a basın.
 
 Öğrenci programı bundan sonra her oturum açıldığında kendiliğinden başlar. Kapatılırsa en geç bir dakika içinde yeniden açılır.
 
@@ -31,8 +31,8 @@ Eşleştirme kurulumlu sürümle aynıdır (aşağıya bakın). Öğrenci başka
 Her öğrenci bilgisayarı bir kez eşleştirilir. İki bilgisayar aynı ağda olmalıdır. Kod yazmak gerekmez.
 
 1. Öğretmen bilgisayarında **Ağı tara**ya basın. Ağda öğrenci programı çalışan bütün bilgisayarlar listelenir.
-2. Öğrenci bilgisayarının yanındaki **Bağlan**a basın.
-3. Öğrenci bilgisayarında "… bağlanmak istiyor" sorusu çıkar. Öğretmenin adını denetleyip **Onayla**ya basın.
+2. Bağlanacak bilgisayarları işaretleyin ve **Seçilenlere bağlan**a basın. Tablonun başındaki kutu, görünen bütün bilgisayarları seçer. **Yeni** sekmesi listenizde olmayanları, **Listede** sekmesi eklenmiş olanları gösterir; arama kutusu ada veya IP adresine göre süzer. Pencerenin üstünde kaç bilgisayarın eklendiği ve kaçının onay beklediği yazar.
+3. Her öğrenci bilgisayarında "… bağlanmak istiyor" sorusu çıkar. Öğretmenin adını denetleyip **Onayla**ya basın.
 
 Listede çıkmayan bir bilgisayar için **Cihaz ekle**ye basın, öğrenci bilgisayarının IP adresini yazın ve **Bağlantı isteği gönder**e basın. Soru yine öğrenci bilgisayarında çıkar. IP adresini öğrenci bilgisayarında `ipconfig` komutu gösterir.
 
@@ -129,7 +129,7 @@ Güncellerken, yeniden eşleştirirken ve kaldırırken de önce dondurmayı kap
 
 Öğretmen programında **Yedek al**a basın. Yedek, cihaz listesini ve öğretmen kimliğini ayrı bir parolayla şifreli tek dosyada saklar. Dosyayı bu bilgisayarın dışında tutun. Yeni cihaz ekledikçe yeniden yedek alın.
 
-Geri yüklemek için parola ekranında **Yedekten geri yükle** seçeneğini kullanın. Öğretmen parolası unutulduğunda da aynı yol geçerlidir. Öğrenci bilgisayarlarını yeniden eşleştirmeniz gerekmez. Yalnızca yedekten sonra eklenenleri yeniden eşleştirin.
+Geri yüklemek için önce **Oturumu kapat**a basın, sonra parola ekranında **Yedekten geri yükle** seçeneğini kullanın. Öğretmen parolası unutulduğunda da aynı yol geçerlidir. Öğrenci bilgisayarlarını yeniden eşleştirmeniz gerekmez. Yalnızca yedekten sonra eklenenleri yeniden eşleştirin.
 
 Yeni bilgisayara taşıdıktan sonra eskisinde programı kaldırın. Aynı kimlik iki bilgisayarda birden çalışırsa öğrenciler hangisine bağlanacağını bilemez.
 

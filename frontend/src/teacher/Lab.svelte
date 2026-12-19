@@ -9,6 +9,7 @@
   import RemoveDevice from "./RemoveDevice.svelte";
   import Scan from "./Scan.svelte";
   import SendFiles from "./SendFiles.svelte";
+  import SignOut from "./SignOut.svelte";
 
   let { room, devices, lesson, lock, broadcasting, files, onboard }: {
     room: Classroom;
@@ -30,6 +31,7 @@
   let adding = $state<"" | "scan" | "address">("");
   let backingUp = $state(false);
   let sending = $state(false);
+  let signingOut = $state(false);
   let removing = $state.raw<DeviceView>();
   let editingId = $state("");
   // Follows the list from Go, so the dialog shows the device as it is now.
@@ -149,6 +151,7 @@
     <button onclick={() => (adding = "scan")}>Ağı tara</button>
     <button onclick={() => (adding = "address")}>Cihaz ekle</button>
     <button onclick={() => (backingUp = true)} disabled={devices.length === 0}>Yedek al</button>
+    <button onclick={() => (signingOut = true)} title="Parola yeniden sorulur">Oturumu kapat</button>
   </nav>
 
   {#if room.error}
@@ -161,7 +164,7 @@
   {#if devices.length === 0}
     <section class="empty">
       <h2>Henüz öğrenci bilgisayarı yok</h2>
-      <p>Ağı tarayıp bilgisayarın yanındaki “Bağlan”a basın veya IP adresiyle ekleyin. Öğrenci ekranında çıkan soruyu onaylamak yeterlidir.</p>
+      <p>Ağı tarayıp bağlanacak bilgisayarları seçin veya IP adresiyle ekleyin. Her öğrenci ekranında çıkan soruyu onaylamak yeterlidir.</p>
       <div>
         <button class="primary" onclick={() => (adding = "scan")}>Ağı tara</button>
         <button onclick={() => (adding = "address")}>Cihaz ekle</button>
@@ -192,6 +195,11 @@
     </ul>
   {/if}
 </div>
+
+{#if signingOut}
+  <SignOut {lesson} onclose={() => (signingOut = false)}
+    onconfirm={() => { signingOut = false; void room.run(() => Service.Lock()); }} />
+{/if}
 
 {#if adding === "scan"}
   <Scan fingerprint={room.state?.fingerprint ?? ""} onclose={() => (adding = "")} />

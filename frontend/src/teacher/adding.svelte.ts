@@ -28,6 +28,18 @@ export class Adding {
     };
   }
 
+  /** Asks every chosen computer at once; says how many could not be asked. */
+  async connectMany(ids: string[]) {
+    this.error = "";
+    try {
+      const failed = await Service.ConnectMany(ids);
+      if (failed > 0) this.error = `${failed} bilgisayara istek gönderilemedi: artık ağda görünmüyorlar. Açık olduklarını denetleyip yeniden tarayın.`;
+      this.devices = await Service.Nearby();
+    } catch (e) {
+      this.error = messageOf(e);
+    }
+  }
+
   async connect(id: string) {
     this.error = "";
     try {

@@ -107,6 +107,7 @@ func (s *Service) SetPassword(password string) error {
 	if err := identity.SaveVault(s.identityPath(), id, password); err != nil {
 		return weak(err)
 	}
+	s.remember(id)
 	return s.start(id)
 }
 
@@ -121,6 +122,7 @@ func (s *Service) Unlock(password string) error {
 	if err != nil {
 		return err
 	}
+	s.remember(id)
 	return s.start(id)
 }
 
@@ -324,6 +326,33 @@ func (s *Service) Nearby() ([]NearbyDevice, error) {
 // Connect asks the person at one of these computers for approval.
 func (s *Service) Connect(id string) error {
 	return s.edit(id, func(srv *Server, fp identity.Fingerprint) error { return srv.Connect(fp) })
+}
+
+// ConnectMany asks the people at all of these computers at once. It returns
+// how many could not be asked, such as computers no longer seen.
+func (s *Service) ConnectMany(ids []string) (int, error) {
+	srv, err := s.open()
+	if err != nil {
+		return 0, err
+	}
+	if len(ids) > maxNearby {
+		return 0, errors.New("Çok fazla bilgisayar seçildi.")
+	}
+	defer s.cfg.OnChange()
+	failed := 0
+	for _, id := range ids {
+		fp, err := identity.ParseFingerprint(id)
+		if err == nil {
+			err = srv.Connect(fp)
+		}
+		if errors.Is(err, ErrAddingClosed) {
+			return 0, err
+		}
+		if err != nil {
+			failed++
+		}
+	}
+	return failed, nil
 }
 
 // ConnectAddress does the same for a computer known by its IP address, and

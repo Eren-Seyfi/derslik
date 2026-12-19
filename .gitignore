@@ -9,3 +9,4 @@
 /build/webview2/
 /cmd/setup/payload/*
 !/cmd/setup/payload/.gitkeep
+/.env
