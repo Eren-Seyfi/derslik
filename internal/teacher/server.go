@@ -79,6 +79,9 @@ type ServerConfig struct {
 	// the teacher identity is kept so that the password is not asked again.
 	// Empty means the password is always asked.
 	RememberDir string
+	// DevPassword is typed by the program itself when it starts, in a
+	// development build. Empty in a released build.
+	DevPassword string
 }
 
 // Server exists only while the teacher is logged in.

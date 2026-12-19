@@ -21,7 +21,7 @@ const (
 func (r Role) Valid() bool { return r == RoleStudent || r == RoleTeacher }
 
 // Version is the application version shown to the other side.
-var Version = "0.9.3"
+var Version = "0.9.4"
 
 // PortableRole is set at build time, with -ldflags "-X derslik/internal/config.PortableRole=student",
 // for a copy that runs without setup. Its role cannot be changed.
@@ -42,6 +42,10 @@ const RememberGeneration = "remember.gen"
 // LegacyRemembered matches the copies that 0.9.1 and 0.9.2 kept in the
 // teacher folder, where every user could write.
 const LegacyRemembered = "remembered*.json"
+
+// DevPassword is the teacher password of a development build, typed by the
+// program itself. A teacher identity made with it is only fit for trying out.
+const DevPassword = "gelistirme"
 
 // Development says whether the program may be closed from its tray menu: in a
 // development build, and in the Linux developer program.

@@ -2,7 +2,7 @@
 
 Okul laboratuvarı için yerel ağda çalışan sınıf yönetimi. Geliştirme Linux'ta, hedef Windows 10/11 amd64. Go + Wails v3.1.0 + Svelte 5. Arayüz metinleri Türkçe, kod adları İngilizce. Modül adı `derslik`, program `sinif.exe`.
 
-**Durum:** Beş aşama ve sonrasındaki değişiklikler (kodsuz eşleştirme, kırmızı imleç, kendiliğinden ayarlanan yayın kalitesi, klavye ve fare kilidi, dosya gönderme, beyaz tahta, hatırlanan öğretmen parolası, toplu bağlanma; sürüm 0.9.3) kodlandı. Aşama 4, 5, 0.6, 0.7, 0.8 ve 0.9 gerçek Windows'ta henüz denenmedi.
+**Durum:** Beş aşama ve sonrasındaki değişiklikler (kodsuz eşleştirme, kırmızı imleç, kendiliğinden ayarlanan yayın kalitesi, klavye ve fare kilidi, dosya gönderme, beyaz tahta, hatırlanan öğretmen parolası, toplu bağlanma; sürüm 0.9.4) kodlandı. Aşama 4, 5, 0.6, 0.7, 0.8 ve 0.9 gerçek Windows'ta henüz denenmedi.
 
 Ayrıntılar: `docs/superpowers/specs/2026-12-16-asama-1-design.md` (en üstteki "Yapılan hali" bölümü önceliklidir), `docs/superpowers/specs/2026-12-16-asama-3-notlar.md`, `docs/superpowers/specs/2026-12-16-asama-4-notlar.md`, `docs/superpowers/specs/2026-12-16-asama-5-notlar.md`, `docs/superpowers/specs/2026-12-19-0.6-notlar.md` (eşleştirme bunlardan sonra değişti, en günceli bu), `docs/superpowers/specs/2026-12-19-0.7-notlar.md` (kilit), `docs/superpowers/specs/2026-12-19-0.8-notlar.md` (dosya gönderme), `docs/superpowers/specs/2026-12-19-0.9-notlar.md` (beyaz tahta). Kullanıcı belgesi: `docs/kurulum.md`.
 
@@ -19,7 +19,7 @@ make kurulum              kurulum dosyası bin/kurulum/SinifKurulum.exe
 make check                test + windows + kurulum
 ```
 
-Windows derlemelerinin kipi `.env`'deki `BUILD_MODE`'dur (`production` varsayılan, `development`; örnek `.env.example`, `.env` repoya girmez). `development` yalnızca öğrenci simgesinin menüsüne "Kapat" ekler (`config.Development()`); yollar ve güvenlik aynıdır. Okullara dağıtılan derleme `production` olmalı. `--role`, `--data-dir`, sahte ekran ve loopback yalnızca `sinifdev` etiketinde açıktır. `server` etiketi yalnızca tarayıcıda denemek içindir; bu kipte Wails `ApplicationStarted` göndermez (`internal/shell/started_server.go`). WebView2'nin çevrimdışı kurulumu `build/webview2/MicrosoftEdgeWebView2RuntimeInstallerX64.exe` olarak elle konur, repoya girmez; yoksa `make kurulum` uyarır.
+Windows derlemelerinin kipi `.env`'deki `BUILD_MODE`'dur (`production` varsayılan, `development`; örnek `.env.example`, `.env` repoya girmez). `development` öğrenci simgesinin menüsüne "Kapat" ekler ve öğretmen programı `config.DevPassword`'ü ("gelistirme") kendisi girer, giriş ekranında gösterir (`ServerConfig.DevPassword`, `Service.DevLogin`); yollar aynıdır. Öğretmen paketi kipi bilmez, parolayı kabuk verir. Okullara dağıtılan derleme `production` olmalı. `--role`, `--data-dir`, sahte ekran ve loopback yalnızca `sinifdev` etiketinde açıktır. `server` etiketi yalnızca tarayıcıda denemek içindir; bu kipte Wails `ApplicationStarted` göndermez (`internal/shell/started_server.go`). WebView2'nin çevrimdışı kurulumu `build/webview2/MicrosoftEdgeWebView2RuntimeInstallerX64.exe` olarak elle konur, repoya girmez; yoksa `make kurulum` uyarır.
 
 ## Kurallar
 

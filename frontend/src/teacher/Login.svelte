@@ -52,6 +52,11 @@
     if (await room.run(async () => (name = await Service.ChooseBackup()))) file = name || file;
   }
 
+  // A development build shows its password, so that trying things out needs no memory.
+  function fillDev() {
+    password = repeat = room.state?.devPassword ?? "";
+  }
+
   function turn(to: boolean) {
     restoring = to;
     room.error = file = backupPassword = password = repeat = "";
@@ -89,6 +94,10 @@
       <input id="repeat" type="password" bind:value={repeat} readonly={busy} autocomplete="new-password" />
     {/if}
 
+    {#if room.state?.devPassword}
+      <p class="dev">Geliştirme sürümü: öğretmen parolası <strong>{room.state.devPassword}</strong>
+        <button type="button" onclick={fillDev} disabled={busy}>Doldur</button></p>
+    {/if}
     <p class="note">Parola bu Windows hesabı için hatırlanır, program bir sonraki açılışta sormaz. Yeniden sorulmasını isterseniz programdaki “Oturumu kapat”a basın.</p>
     <p class="error" role="alert">{problem || room.error}</p>
     <button class="primary" disabled={!ready || busy}>
@@ -105,6 +114,7 @@
   form { width: min(27rem, calc(100vw - 2rem)); display: grid; gap: 0.5rem; margin: 1rem 0; padding: 2rem; border-radius: 10px; background: var(--wall); }
   label { margin-top: 0.5rem; font-weight: 600; }
   .warning { padding-left: 0.75rem; border-left: 4px solid var(--chalk); }
+  .dev { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; padding: 0.5rem 0.75rem; border-radius: 6px; background: var(--chalk); color: var(--ink); }
   .note { margin-top: 0.5rem; font-size: 0.9rem; color: var(--ink-soft); }
   .error { min-height: 1.5rem; }
   .file { display: flex; align-items: center; gap: 0.75rem; margin-top: 0.5rem; }

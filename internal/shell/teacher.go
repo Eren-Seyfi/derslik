@@ -68,6 +68,7 @@ func runTeacher(assets fs.FS, icon []byte, opts config.Options) error {
 	svc, err := teacher.NewService(teacher.ServerConfig{
 		Dir:         opts.TeacherDir(),
 		RememberDir: rememberDir(opts),
+		DevPassword: devPassword(),
 		Hostname:    hostname(),
 		Ports:       teacher.DefaultPorts,
 		Policy:      netguard.Default(),
@@ -100,4 +101,12 @@ func runTeacher(assets fs.FS, icon []byte, opts config.Options) error {
 		DefaultContextMenuDisabled: !config.DevBuild,
 	})
 	return app.Run()
+}
+
+// devPassword is typed by the program itself in a development build.
+func devPassword() string {
+	if config.Development() {
+		return config.DevPassword
+	}
+	return ""
 }

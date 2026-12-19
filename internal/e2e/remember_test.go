@@ -123,3 +123,53 @@ func TestRememberPassword(t *testing.T) {
 	}
 
 }
+
+// A development build types its password by itself: on first use it becomes
+// the teacher password, and later starts open with it. A vault with another
+// password keeps asking, without a wait.
+func TestDevPassword(t *testing.T) {
+	l := newLab(t)
+	if l.svc.State().DevPassword != "" {
+		t.Fatal("password shown in a released build")
+	}
+	l.svc.Close()
+
+	dev := l.reopenWith(t.TempDir(), func(n *lab) { n.devPassword = config.DevPassword })
+	if dev.phase() != teacher.PhaseSetup {
+		t.Fatalf("first phase %s", dev.phase())
+	}
+	dev.ok(dev.svc.DevLogin())
+	if st := dev.svc.State(); st.Phase != teacher.PhaseOpen || st.DevPassword != config.DevPassword {
+		t.Fatalf("first start: %s %q", st.Phase, st.DevPassword)
+	}
+	_, err := identity.OpenVault(filepath.Join(dev.dir, "identity.json"), config.DevPassword)
+	dev.ok(err)
+	dev.svc.Close()
+
+	// Another Windows user, with nothing remembered, gets in too.
+	again := l.reopenWith(dev.dir, func(n *lab) { n.devPassword, n.user = config.DevPassword, t.TempDir() })
+	again.ok(again.svc.Resume())
+	if again.phase() != teacher.PhaseLocked {
+		t.Fatalf("before DevLogin: %s", again.phase())
+	}
+	again.ok(again.svc.DevLogin())
+	if again.phase() != teacher.PhaseOpen {
+		t.Fatalf("later start: %s", again.phase())
+	}
+	again.svc.Close()
+
+	// The vault of the released build has a password of its own.
+	old := l.reopenWith(l.dir, func(n *lab) { n.devPassword, n.user = config.DevPassword, t.TempDir() })
+	if old.svc.DevLogin() == nil || old.phase() != teacher.PhaseLocked {
+		t.Fatal("opened another password's vault")
+	}
+	old.ok(old.svc.Unlock(password)) // no wait after the program's own try
+}
+
+// reopenWith starts the teacher program on the same network with other files.
+func (l *lab) reopenWith(dir string, set func(*lab)) *lab {
+	n := &lab{T: l.T, dir: dir, session: l.session, udp: l.udp, pairing: l.pairing, net: l.net, screen: &desk{}}
+	set(n)
+	n.open()
+	return n
+}

@@ -207,7 +207,7 @@
   <AddByAddress onclose={() => (adding = "")} />
 {/if}
 {#if backingUp}
-  <Backup onclose={() => (backingUp = false)} />
+  <Backup onclose={() => (backingUp = false)} devPassword={room.state?.devPassword ?? ""} />
 {/if}
 {#if sending}
   <SendFiles {files} {online} onclose={() => (sending = false)} />

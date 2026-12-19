@@ -82,6 +82,7 @@ type lab struct {
 	screen       *desk
 	filesTimeout time.Duration // zero: the program's own
 	user         string        // the Windows user's own folder; empty: l.dir/kullanici
+	devPassword  string        // set in a development build
 	onAir        atomic.Int64  // calls of OnBroadcast
 }
 
@@ -115,7 +116,7 @@ func (l *lab) open() {
 		Screen: l.screen, OnBroadcast: func(on bool) { l.screen.covered.Store(on); l.onAir.Add(1) },
 		Covered:  func() bool { return l.screen.covered.Load() && !l.screen.exposed.Load() },
 		PickFile: func(bool, string) (string, error) { return l.file, nil }, FilesTimeout: l.filesTimeout,
-		RememberDir: cmp.Or(l.user, filepath.Join(l.dir, "kullanici"))})
+		RememberDir: cmp.Or(l.user, filepath.Join(l.dir, "kullanici")), DevPassword: l.devPassword})
 	l.ok(err)
 	l.Cleanup(l.svc.Close)
 }

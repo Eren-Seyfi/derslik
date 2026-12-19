@@ -166,7 +166,36 @@ func (s *Service) ServiceStartup(context.Context, application.ServiceOptions) er
 	if err := s.Resume(); err != nil {
 		s.cfg.Log.Warn("öğretmen kimliği açılamadı", "hata", err)
 	}
+	if err := s.DevLogin(); err != nil {
+		s.cfg.Log.Warn("geliştirme parolası kullanılamadı", "hata", err)
+	}
 	return nil
+}
+
+// DevLogin types the development password, so that trying things out needs no
+// password: on first use it becomes the teacher password. A vault made with
+// another password keeps asking for it, and a wrong try does not make the
+// person at the window wait.
+//
+//wails:ignore
+func (s *Service) DevLogin() error {
+	if s.cfg.DevPassword == "" {
+		return nil
+	}
+	if _, err := os.Stat(s.identityPath()); errors.Is(err, fs.ErrNotExist) {
+		return s.SetPassword(s.cfg.DevPassword)
+	}
+	s.login.Lock()
+	defer s.login.Unlock()
+	if _, err := s.open(); err == nil {
+		return nil
+	}
+	id, err := identity.OpenVault(s.identityPath(), s.cfg.DevPassword)
+	if err != nil {
+		return err
+	}
+	s.remember(id)
+	return s.start(id)
 }
 
 // Lock closes the program behind the password again, for every Windows user of

@@ -35,6 +35,7 @@ type State struct {
 	Broadcast     Broadcast    `json:"broadcast"`
 	Lock          Lock         `json:"lock"`
 	Files         FilesView    `json:"files"`
+	DevPassword   string       `json:"devPassword"` // shown in a development build
 }
 
 // Service is the teacher interface's only way into the program.
@@ -77,9 +78,9 @@ func (s *Service) State() State {
 		if _, err := os.Stat(s.identityPath()); errors.Is(err, fs.ErrNotExist) {
 			phase = PhaseSetup
 		}
-		return State{Phase: phase, Devices: []DeviceView{}, Control: ControlOff, Broadcast: BroadcastOff}
+		return State{Phase: phase, Devices: []DeviceView{}, Control: ControlOff, Broadcast: BroadcastOff, DevPassword: s.cfg.DevPassword}
 	}
-	st := State{Phase: PhaseOpen, Fingerprint: srv.id.Fingerprint().Display(), Devices: srv.Devices(), Broadcast: srv.Broadcast(), Lock: srv.Locked(), Files: srv.Files()}
+	st := State{Phase: PhaseOpen, Fingerprint: srv.id.Fingerprint().Display(), Devices: srv.Devices(), Broadcast: srv.Broadcast(), Lock: srv.Locked(), Files: srv.Files(), DevPassword: s.cfg.DevPassword}
 	st.Enlarged, st.Control = srv.Enlarged()
 	if start, ok := srv.Lesson(); ok {
 		st.Lesson, st.LessonSeconds = true, int(time.Since(start).Seconds())

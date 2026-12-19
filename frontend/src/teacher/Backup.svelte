@@ -3,7 +3,7 @@
   import Dialog from "../shared/Dialog.svelte";
   import { messageOf } from "../shared/errors";
 
-  let { onclose }: { onclose: () => void } = $props();
+  let { onclose, devPassword = "" }: { onclose: () => void; devPassword?: string } = $props();
 
   const minLength = 8;
   let teacher = $state("");
@@ -45,6 +45,10 @@
     <p>Yedek, cihaz listenizi ve öğretmen kimliğinizi içerir. Başka bir bilgisayara taşınmak ya da unutulan öğretmen parolasını yenilemek için kullanılır.</p>
     <form onsubmit={submit}>
       <label for="backup-teacher">Öğretmen parolanız</label>
+      {#if devPassword}
+        <p class="dev">Geliştirme sürümü: parola <strong>{devPassword}</strong>
+          <button type="button" onclick={() => (teacher = devPassword)} disabled={busy}>Doldur</button></p>
+      {/if}
       <input id="backup-teacher" type="password" bind:value={teacher} readonly={busy} autocomplete="current-password" />
       <label for="backup-password">Yedek için yeni bir parola</label>
       <input id="backup-password" type="password" bind:value={password} readonly={busy} autocomplete="new-password" />
@@ -60,6 +64,7 @@
 </Dialog>
 
 <style>
+  .dev { display: flex; align-items: center; gap: 0.5rem; margin: 0; font-size: 0.9rem; }
   p { margin: 0.5rem 0; }
   form { display: grid; gap: 0.4rem; }
   label { margin-top: 0.4rem; font-weight: 600; }
