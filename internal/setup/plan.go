@@ -176,16 +176,17 @@ func firewallCleanup(exe string) []string {
 
 // removals is what Uninstall deletes from the data folder. A teacher's files
 // stay when keepTeacher is set, as they cannot be made again without a backup;
-// the copies that open them without the password do not.
+// what opens them without the password does not: the generation that the
+// remembered copies are bound to, and the copies of older versions.
 func removals(data string, keepTeacher bool) ([]string, error) {
 	if !keepTeacher {
 		return []string{data}, nil
 	}
 	teacher := filepath.Join(data, string(config.RoleTeacher))
-	remembered, err := filepath.Glob(filepath.Join(teacher, config.RememberedPattern))
+	legacy, err := filepath.Glob(filepath.Join(teacher, config.LegacyRemembered))
 	if err != nil {
 		return nil, err
 	}
 	return append([]string{filepath.Join(data, "role.json"), filepath.Join(data, string(config.RoleStudent)),
-		filepath.Join(teacher, "remembered.json")}, remembered...), nil
+		filepath.Join(teacher, config.RememberGeneration)}, legacy...), nil
 }

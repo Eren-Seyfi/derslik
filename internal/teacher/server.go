@@ -75,6 +75,10 @@ type ServerConfig struct {
 	// FilesTimeout is how long a student may take to answer for the files
 	// it got. Zero means defaultFilesTimeout.
 	FilesTimeout time.Duration
+	// RememberDir is a folder only the current Windows user can write, where
+	// the teacher identity is kept so that the password is not asked again.
+	// Empty means the password is always asked.
+	RememberDir string
 }
 
 // Server exists only while the teacher is logged in.

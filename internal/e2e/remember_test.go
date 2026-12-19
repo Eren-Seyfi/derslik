@@ -2,7 +2,6 @@ package e2e
 
 import (
 	"os"
-	"os/user"
 	"path/filepath"
 	"testing"
 
@@ -11,107 +10,116 @@ import (
 	"derslik/internal/teacher"
 )
 
-// The password is asked once on a computer; Lock asks for it again.
-func TestRememberPassword(t *testing.T) {
-	l := newLab(t)
-	first := l.teacher()
+// as starts the teacher program again as the Windows user whose own folder is
+// user. Every user shares the teacher folder.
+func (l *lab) as(user string) {
 	l.svc.Close()
-	me, err := user.Current()
-	l.ok(err)
-	remembered := filepath.Join(l.dir, config.RememberedFile(me.Uid))
-	if _, err := identity.LoadUser(remembered); err != nil {
-		t.Fatalf("not kept for this user: %v", err)
-	}
-
-	// The next start opens without the password, as the same teacher.
+	l.user = user
 	l.open()
 	l.ok(l.svc.Resume())
-	if st := l.svc.State(); st.Phase != teacher.PhaseOpen {
-		t.Fatalf("remembered start: %s", st.Phase)
+}
+
+func (l *lab) phase() teacher.Phase { return l.svc.State().Phase }
+
+// The password is asked once for each Windows user. Lock, a new password and a
+// restored backup make every user's copy useless.
+func TestRememberPassword(t *testing.T) {
+	ayse, mehmet := t.TempDir(), t.TempDir()
+	l := newLab(t, func(l *lab) { l.user = ayse })
+	first := l.teacher()
+
+	// Ayşe set the password: it is not asked again, as the same teacher.
+	l.as(ayse)
+	if l.phase() != teacher.PhaseOpen || l.teacher() != first {
+		t.Fatalf("remembered start: %s", l.phase())
 	}
 	l.ok(l.svc.StartLesson())
 
-	// Lock ends the lesson, closes the ports and forgets the password, also for
-	// other Windows users.
-	someone := filepath.Join(l.dir, config.RememberedFile("S-1-5-21-1-2-3-1002"))
-	l.ok(os.WriteFile(someone, []byte("{}"), 0o600))
-	l.ok(l.svc.Lock())
-	if _, err := os.Stat(someone); !os.IsNotExist(err) {
-		t.Fatalf("another user's copy kept: %v", err)
+	// Mehmet, another Windows user, is asked once.
+	l.as(mehmet)
+	if l.phase() != teacher.PhaseLocked {
+		t.Fatalf("another user got in without the password: %s", l.phase())
 	}
+	l.ok(l.svc.Unlock(password))
+	l.as(mehmet)
+	if l.phase() != teacher.PhaseOpen {
+		t.Fatalf("not remembered for the second user: %s", l.phase())
+	}
+
+	// Lock ends the lesson and forgets the password for both.
+	l.as(ayse)
+	l.ok(l.svc.StartLesson())
+	l.ok(l.svc.Lock())
 	if st := l.svc.State(); st.Phase != teacher.PhaseLocked || st.Lesson {
 		t.Fatalf("after Lock: %+v", st)
 	}
 	if l.svc.StartLesson() == nil || l.svc.OpenAdding() == nil {
 		t.Fatal("usable after Lock")
 	}
-	l.svc.Close()
-	l.open()
-	l.ok(l.svc.Resume())
-	if st := l.svc.State(); st.Phase != teacher.PhaseLocked {
-		t.Fatalf("Lock did not forget: %s", st.Phase)
+	for _, user := range []string{ayse, mehmet} {
+		l.as(user)
+		if l.phase() != teacher.PhaseLocked {
+			t.Fatalf("Lock did not reach %s", user)
+		}
 	}
 
-	// Typing it again remembers it again.
+	// A backup restored with a new password makes Mehmet's copy useless too,
+	// though nobody pressed Lock.
+	l.as(mehmet)
 	l.ok(l.svc.Unlock(password))
-	l.svc.Close()
-	l.open()
-	l.ok(l.svc.Resume())
-	if st := l.svc.State(); st.Phase != teacher.PhaseOpen || l.teacher() != first {
-		t.Fatalf("not remembered after Unlock: %s", st.Phase)
-	}
-	l.svc.Close()
-
-	// A remembered key of another teacher is not used, and is dropped.
-	other, err := identity.Generate()
+	l.file = filepath.Join(t.TempDir(), "yedek")
+	_, err := l.svc.SaveBackup(password, backupPassword)
 	l.ok(err)
-	l.ok(identity.SaveUser(remembered, other))
-	l.open()
-	l.ok(l.svc.Resume())
-	if st := l.svc.State(); st.Phase != teacher.PhaseLocked {
-		t.Fatalf("used another teacher's key: %s", st.Phase)
+	l.as(ayse)
+	l.file += ".sinifyedek"
+	_, err = l.svc.ChooseBackup()
+	l.ok(err)
+	l.ok(l.svc.RestoreBackup(backupPassword, "yeni-parola"))
+	l.as(ayse)
+	if l.phase() != teacher.PhaseOpen {
+		t.Fatalf("not remembered after restoring: %s", l.phase())
 	}
-	if _, err := os.Stat(remembered); !os.IsNotExist(err) {
-		t.Fatalf("foreign key kept: %v", err)
-	}
-
-	// A damaged file is dropped too.
-	l.ok(os.WriteFile(remembered, []byte("{"), 0o600))
-	l.ok(l.svc.Resume())
-	if st := l.svc.State(); st.Phase != teacher.PhaseLocked {
-		t.Fatalf("damaged file: %s", st.Phase)
-	}
-	if _, err := os.Stat(remembered); !os.IsNotExist(err) {
-		t.Fatalf("damaged file kept: %v", err)
+	l.as(mehmet)
+	if l.phase() != teacher.PhaseLocked {
+		t.Fatal("old copy opened after a new password")
 	}
 
-	// The copy of 0.9.1, which every user could open, is neither used nor kept;
-	// neither is a file protected for the whole computer.
-	l.ok(l.svc.Unlock(password))
-	l.svc.Close()
-	machine := filepath.Join(l.dir, "remembered.json")
-	l.ok(copyIdentity(l, machine, remembered))
-	l.open()
-	l.ok(l.svc.Resume())
-	if st := l.svc.State(); st.Phase != teacher.PhaseLocked {
-		t.Fatalf("used a copy protected for the whole computer: %s", st.Phase)
+	// A damaged copy is dropped, and so is one without its generation.
+	mine, err := filepath.Glob(filepath.Join(ayse, "*.json"))
+	l.ok(err)
+	if len(mine) != 1 {
+		t.Fatalf("copies: %v", mine)
 	}
-	for _, p := range []string{machine, remembered} {
+	data, err := os.ReadFile(mine[0])
+	l.ok(err)
+	l.ok(os.WriteFile(mine[0], []byte("{"), 0o600))
+	l.as(ayse)
+	if _, err := os.Stat(mine[0]); l.phase() != teacher.PhaseLocked || !os.IsNotExist(err) {
+		t.Fatalf("damaged copy: %s %v", l.phase(), err)
+	}
+	l.ok(os.WriteFile(mine[0], data, 0o600))
+	l.ok(os.Remove(filepath.Join(l.dir, config.RememberGeneration)))
+	l.as(ayse)
+	if l.phase() != teacher.PhaseLocked {
+		t.Fatal("opened without the generation")
+	}
+
+	// The copies of 0.9.1 and 0.9.2, in the folder every user can write, are
+	// neither used nor kept.
+	id, err := identity.OpenVault(filepath.Join(l.dir, "identity.json"), "yeni-parola")
+	l.ok(err)
+	legacy := []string{filepath.Join(l.dir, "remembered.json"), filepath.Join(l.dir, "remembered-S-1-5-21-1-2-3-1001.json")}
+	for _, p := range legacy {
+		l.ok(identity.SaveMachine(p, id))
+	}
+	l.as(ayse)
+	if l.phase() != teacher.PhaseLocked {
+		t.Fatal("used an old copy")
+	}
+	for _, p := range legacy {
 		if _, err := os.Stat(p); !os.IsNotExist(err) {
 			t.Fatalf("%s kept: %v", p, err)
 		}
 	}
-}
 
-// copyIdentity writes the teacher identity, opened with the password, as 0.9.1
-// did, and the same machine-protected file under this user's name.
-func copyIdentity(l *lab, legacy, mine string) error {
-	id, err := identity.OpenVault(filepath.Join(l.dir, "identity.json"), password)
-	if err != nil {
-		return err
-	}
-	if err := identity.SaveMachine(legacy, id); err != nil {
-		return err
-	}
-	return identity.SaveMachine(mine, id)
 }

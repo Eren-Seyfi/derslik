@@ -86,6 +86,20 @@ func newLog(f *os.File) *slog.Logger {
 	return slog.New(slog.NewTextHandler(out, nil))
 }
 
+// rememberDir is where the teacher program keeps its identity for the
+// logged-in Windows user: under %LOCALAPPDATA%, which other users cannot write.
+// Empty turns remembering off.
+func rememberDir(opts config.Options) string {
+	if config.DevBuild {
+		return filepath.Join(opts.DataDir, "kullanici")
+	}
+	dir, err := os.UserCacheDir()
+	if err != nil {
+		return ""
+	}
+	return filepath.Join(dir, "Sinif", "hatirlanan")
+}
+
 // studentLog belongs to the logged-in user, who cannot write to ProgramData.
 func studentLog(opts config.Options) *slog.Logger {
 	if config.DevBuild {

@@ -21,7 +21,7 @@ const (
 func (r Role) Valid() bool { return r == RoleStudent || r == RoleTeacher }
 
 // Version is the application version shown to the other side.
-var Version = "0.9.2"
+var Version = "0.9.3"
 
 // PortableRole is set at build time, with -ldflags "-X derslik/internal/config.PortableRole=student",
 // for a copy that runs without setup. Its role cannot be changed.
@@ -33,13 +33,15 @@ var PortableRole string
 // stay as in the released program.
 var BuildMode = "production"
 
-// RememberedPattern matches the files that keep the teacher identity for one
-// Windows user each, so that the password is not asked again. Setup removes
-// them when it keeps the teacher's other files.
-const RememberedPattern = "remembered-*.json"
+// RememberGeneration is a file in the teacher folder with a random value that
+// every remembered teacher identity is bound to. Replacing or removing it
+// forgets them all, whoever's profile they are in. Setup removes it when it
+// keeps the teacher's other files.
+const RememberGeneration = "remember.gen"
 
-// RememberedFile names the file of the user with this id (a SID on Windows).
-func RememberedFile(user string) string { return "remembered-" + user + ".json" }
+// LegacyRemembered matches the copies that 0.9.1 and 0.9.2 kept in the
+// teacher folder, where every user could write.
+const LegacyRemembered = "remembered*.json"
 
 // Development says whether the program may be closed from its tray menu: in a
 // development build, and in the Linux developer program.

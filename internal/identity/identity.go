@@ -122,16 +122,20 @@ func SaveMachine(path string, id *Identity) error {
 	return save(path, id, machineProtection, protect)
 }
 
-// LoadUser reads an identity written by SaveUser, which only the Windows user
-// who wrote it can open.
-func LoadUser(path string) (*Identity, error) {
-	return load(path, userProtection, unprotectUser)
+// LoadUser reads an identity written by SaveUser with the same binding.
+//
+// Windows does not check on unprotect whether a blob was protected for the
+// user or for the whole computer, so a file another user could write might be
+// one they made. The path must be in a folder only this user can write, such as
+// under %LOCALAPPDATA%.
+func LoadUser(path string, binding []byte) (*Identity, error) {
+	return load(path, userProtection, func(b []byte) ([]byte, error) { return unprotectUser(b, binding) })
 }
 
-// SaveUser keeps an identity for the current Windows user only: other users of
-// the computer can neither open the file nor write one this user would accept.
-func SaveUser(path string, id *Identity) error {
-	return save(path, id, userProtection, protectUser)
+// SaveUser keeps an identity that only the current Windows user can open, and
+// only while binding stays the same.
+func SaveUser(path string, id *Identity, binding []byte) error {
+	return save(path, id, userProtection, func(b []byte) ([]byte, error) { return protectUser(b, binding) })
 }
 
 func load(path, protection string, open func([]byte) ([]byte, error)) (*Identity, error) {

@@ -2,7 +2,6 @@ package identity
 
 import (
 	"crypto/rand"
-	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -95,16 +94,4 @@ func randomBytes(n int) []byte {
 	b := make([]byte, n)
 	rand.Read(b) // never fails; aborts the program if the system has no randomness
 	return b
-}
-
-// VaultFingerprint reads whose key a vault holds, without the password.
-func VaultFingerprint(path string) (Fingerprint, error) {
-	var f vaultFile
-	if err := config.ReadJSON(path, &f); err != nil {
-		return Fingerprint{}, err
-	}
-	if len(f.Certificate) == 0 {
-		return Fingerprint{}, errors.New("öğretmen kimlik dosyası bozuk")
-	}
-	return sha256.Sum256(f.Certificate), nil
 }

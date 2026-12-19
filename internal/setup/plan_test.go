@@ -115,16 +115,16 @@ func TestFirewallStaysLocal(t *testing.T) {
 	}
 }
 
-// Keeping the teacher keeps the vault and the device list, never the copies
-// that open the identity without the password.
+// Keeping the teacher keeps the vault and the device list, never what opens the
+// identity without the password.
 func TestRemovals(t *testing.T) {
 	data := t.TempDir()
 	teacher := filepath.Join(data, "teacher")
 	if err := os.MkdirAll(teacher, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"identity.json", "devices.json", config.RememberedFile("S-1-5-21-1-2-3-1001"),
-		config.RememberedFile("S-1-5-21-1-2-3-1002"), "remembered.json"} {
+	gone := []string{config.RememberGeneration, "remembered.json", "remembered-S-1-5-21-1-2-3-1001.json"}
+	for _, name := range append([]string{"identity.json", "devices.json"}, gone...) {
 		if err := config.WriteJSON(filepath.Join(teacher, name), struct{}{}); err != nil {
 			t.Fatal(err)
 		}
@@ -137,7 +137,7 @@ func TestRemovals(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"remembered.json", config.RememberedFile("S-1-5-21-1-2-3-1001"), config.RememberedFile("S-1-5-21-1-2-3-1002")} {
+	for _, name := range gone {
 		if !slices.Contains(kept, filepath.Join(teacher, name)) {
 			t.Errorf("%s stays: %v", name, kept)
 		}

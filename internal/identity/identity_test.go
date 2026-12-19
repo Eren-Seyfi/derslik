@@ -153,23 +153,31 @@ func TestMachineIdentityPersists(t *testing.T) {
 	}
 }
 
-// A user's copy opens only as one; a file protected for the whole computer is
-// not taken for it, nor the other way round.
+// A user's copy opens only as one, and only with the binding it was made with;
+// a file protected for the whole computer is not taken for it, nor the other way
+// round.
 func TestUserIdentity(t *testing.T) {
 	dir := t.TempDir()
 	id := newID(t)
+	binding := []byte("kasa ve kuşak")
 	user, machine := filepath.Join(dir, "user.json"), filepath.Join(dir, "machine.json")
-	if err := SaveUser(user, id); err != nil {
+	if err := SaveUser(user, id, binding); err != nil {
 		t.Fatal(err)
 	}
 	if err := SaveMachine(machine, id); err != nil {
 		t.Fatal(err)
 	}
-	got, err := LoadUser(user)
+	got, err := LoadUser(user, binding)
 	if err != nil || got.Fingerprint() != id.Fingerprint() {
 		t.Fatalf("user copy: %v", err)
 	}
-	if _, err := LoadUser(machine); err == nil {
+	if _, err := LoadUser(user, []byte("başka kuşak")); err == nil {
+		t.Fatal("opened with another binding")
+	}
+	if _, err := LoadUser(user, nil); err == nil {
+		t.Fatal("opened without the binding")
+	}
+	if _, err := LoadUser(machine, binding); err == nil {
 		t.Fatal("machine file opened as a user's")
 	}
 	if _, err := LoadMachine(user); err == nil {

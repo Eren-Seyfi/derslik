@@ -3,6 +3,7 @@ package e2e
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"image"
@@ -80,6 +81,7 @@ type lab struct {
 	hostile      []netip.Addr
 	screen       *desk
 	filesTimeout time.Duration // zero: the program's own
+	user         string        // the Windows user's own folder; empty: l.dir/kullanici
 	onAir        atomic.Int64  // calls of OnBroadcast
 }
 
@@ -112,7 +114,8 @@ func (l *lab) open() {
 		OnChange: func() {}, OnFrame: func(string, uint32) { l.frames.Add(1) },
 		Screen: l.screen, OnBroadcast: func(on bool) { l.screen.covered.Store(on); l.onAir.Add(1) },
 		Covered:  func() bool { return l.screen.covered.Load() && !l.screen.exposed.Load() },
-		PickFile: func(bool, string) (string, error) { return l.file, nil }, FilesTimeout: l.filesTimeout})
+		PickFile: func(bool, string) (string, error) { return l.file, nil }, FilesTimeout: l.filesTimeout,
+		RememberDir: cmp.Or(l.user, filepath.Join(l.dir, "kullanici"))})
 	l.ok(err)
 	l.Cleanup(l.svc.Close)
 }
