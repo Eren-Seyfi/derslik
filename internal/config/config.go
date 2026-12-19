@@ -23,10 +23,18 @@ func (r Role) Valid() bool { return r == RoleStudent || r == RoleTeacher }
 // Version is the application version shown to the other side.
 var Version = "0.6.0"
 
+// PortableRole is set at build time, with -ldflags "-X derslik/internal/config.PortableRole=student",
+// for a copy that runs without setup. Its role cannot be changed.
+var PortableRole string
+
 type Options struct {
 	Role    Role
 	DataDir string
 	Pair    bool // open the pairing window
+
+	// Portable runs without setup: data belongs to the Windows user, nothing
+	// needs an administrator, and nothing protects the files from that user.
+	Portable bool
 
 	// Background is how the scheduled task starts the student: without any
 	// window, and without disturbing a copy that already runs.
@@ -72,6 +80,11 @@ func Parse(args []string) (Options, error) {
 			return o, fmt.Errorf("bilinmeyen parametre: %s", arg)
 		}
 	}
+	if PortableRole != "" {
+		if err := o.portable(Role(PortableRole), installed); err != nil {
+			return o, err
+		}
+	}
 	if o.DataDir == "" {
 		dir, err := defaultDataDir()
 		if err != nil {
@@ -96,6 +109,39 @@ func Parse(args []string) (Options, error) {
 		return o, errors.New("eşleştirme yalnızca öğrenci bilgisayarında kullanılabilir")
 	}
 	return o, nil
+}
+
+// portable fills in a copy that runs without setup. It refuses to run beside
+// an installed copy: both would use the same ports and the same window.
+func (o *Options) portable(role Role, installed func() bool) error {
+	if o.Prepare || o.SavePairing != "" {
+		return errors.New("bu parametre taşınabilir sürümde kullanılmaz")
+	}
+	if installed() {
+		return errors.New("Bu bilgisayarda Sınıf programı kurulu. Kurulu programı kullanın ya da taşınabilir sürümden önce onu kaldırın.")
+	}
+	o.Portable = true
+	if o.Role == "" { // a development build may still choose
+		o.Role = role
+	}
+	if o.DataDir == "" {
+		dir, err := portableDataDir()
+		if err != nil {
+			return fmt.Errorf("veri klasörü bulunamadı: %w", err)
+		}
+		o.DataDir = dir
+	}
+	return nil
+}
+
+// installed reports whether setup has run on this computer.
+func installed() bool {
+	dir, err := defaultDataDir()
+	if err != nil {
+		return false
+	}
+	_, err = os.Stat(filepath.Join(dir, "role.json"))
+	return err == nil
 }
 
 func readRole(path string) (Role, error) {

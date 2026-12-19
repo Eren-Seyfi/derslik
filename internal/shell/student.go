@@ -33,8 +33,8 @@ func runStudent(assets fs.FS, icon, trayIcon []byte, opts config.Options) error 
 	page := &IndicatorPage{want: student.ModeWatch}
 	cast := &BroadcastPage{}
 	o := baseOptions(assets, icon, opts, "student", log, cast.serve)
-	store := student.Store{Dir: opts.StudentDir()}
-	if config.DevBuild { // setup does this on a real computer
+	store := student.Store{Dir: opts.StudentDir(), Portable: opts.Portable}
+	if config.DevBuild || opts.Portable { // setup does this on an installed computer
 		if err := createIdentity(store); err != nil {
 			return err
 		}
@@ -42,6 +42,9 @@ func runStudent(assets fs.FS, icon, trayIcon []byte, opts config.Options) error 
 	var window *pairWindow
 	pair := student.NewPairMode(store, hostname(), student.DefaultNetwork(), log, savePairing(store), func() { window.show() })
 	pair.Prepare = func() error { return runElevated("--prepare") }
+	if opts.Portable {
+		pair.Prepare = func() error { return createIdentity(store) }
+	}
 	o.Services = []application.Service{application.NewService(page), application.NewService(cast), application.NewService(pair)}
 	// Starting the program again is how to get its window back. The scheduled
 	// task does so as well, but only to bring back a program that was closed.

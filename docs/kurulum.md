@@ -12,6 +12,20 @@ Bu belge, programı okul bilgisayarlarına kuran kişi içindir. Windows 10 veya
 
 Öğrenci programı bundan sonra her oturum açıldığında kendiliğinden başlar. Kapatılırsa en geç bir dakika içinde yeniden açılır.
 
+## Kurulumsuz kullanım (taşınabilir sürüm)
+
+Denemek veya kısa süre kullanmak için kurulum gerekmez. Öğretmen bilgisayarında `Ogretmen.exe`, öğrenci bilgisayarlarında `Ogrenci.exe` dosyasına çift tıklamak yeter. Yönetici hesabı gerekmez.
+
+- Windows "kişisel bilgisayarınızı korudu" derse **Ek bilgi**, sonra **Yine de çalıştır**a basın.
+- Öğretmen programı ilk açıldığında Windows Güvenlik Duvarı erişim izni sorar. **Özel ağlar**ı işaretleyip **Erişime izin ver**e basın. Bunun için yönetici parolası istenebilir. İzin verilmezse öğrenciler öğretmeni bulamaz.
+- Programlar kendiliğinden başlamaz. `Ogrenci.exe` her oturum açıldığında elle açılmalıdır. Kapatılırsa izleme de biter.
+- Veriler o Windows kullanıcısının `%LOCALAPPDATA%\Sinif` klasöründe durur. Farklı Windows hesapları ayrı bilgisayar gibi görünür ve ayrı eşleştirilir.
+- Öğrenci kendi eşleşme dosyasını silebilir veya değiştirebilir. Bu korumayı istiyorsanız kurulumlu sürümü kullanın.
+- Kurulumlu sürüm bulunan bir bilgisayarda taşınabilir sürüm açılmaz.
+- Bilgisayarda Microsoft Edge WebView2 Runtime kurulu olmalıdır. Windows 10 ve 11'de genelde kuruludur.
+
+Eşleştirme kurulumlu sürümle aynıdır (aşağıya bakın). Öğrenci başka bir öğretmene geçerken yönetici izni istenmez.
+
 ## Eşleştirme
 
 Her öğrenci bilgisayarı bir kez eşleştirilir. İki bilgisayar aynı ağda olmalıdır. Kod yazmak gerekmez.

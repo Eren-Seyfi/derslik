@@ -14,11 +14,12 @@ make dev-teacher          öğretmen, veriler .devdata/ogretmen
 make dev-pair PC=pc1      eşleştirme ekranı
 make dev-student PC=pc1   öğrenci
 make test                 go vet + go test -race + arayüz testleri (CGO yalnızca burada ve Linux programında)
-make windows              CGO'suz bin/sinif.exe ve Windows'a kopyalanacak tek dosya bin/SinifKurulum.exe
-make check                test + windows
+make windows              CGO'suz, kurulumsuz bin/Ogretmen.exe ve bin/Ogrenci.exe (bin/ altında başka exe kalmaz)
+make kurulum              kurulum dosyası bin/kurulum/SinifKurulum.exe
+make check                test + windows + kurulum
 ```
 
-`--role`, `--data-dir`, sahte ekran ve loopback yalnızca `sinifdev` etiketinde açıktır. `server` etiketi yalnızca tarayıcıda denemek içindir; bu kipte Wails `ApplicationStarted` göndermez (`internal/shell/started_server.go`). WebView2'nin çevrimdışı kurulumu `build/webview2/MicrosoftEdgeWebView2RuntimeInstallerX64.exe` olarak elle konur, repoya girmez; yoksa `make windows` uyarır.
+`--role`, `--data-dir`, sahte ekran ve loopback yalnızca `sinifdev` etiketinde açıktır. `server` etiketi yalnızca tarayıcıda denemek içindir; bu kipte Wails `ApplicationStarted` göndermez (`internal/shell/started_server.go`). WebView2'nin çevrimdışı kurulumu `build/webview2/MicrosoftEdgeWebView2RuntimeInstallerX64.exe` olarak elle konur, repoya girmez; yoksa `make kurulum` uyarır.
 
 ## Kurallar
 
@@ -55,6 +56,8 @@ make check                test + windows
 - Kare türü yöne bağlıdır: öğrenci yalnızca kendi ekranını, öğretmen yalnızca yayını gönderebilir.
 - Izgara 320x180, 1 FPS; büyütülen öğrenci tam çözünürlük, 15 FPS; yalnızca birincil ekran. Wails Windows'ta akış yanıtı veremediği için arayüz her kareyi `/frames/<id>?s=<sıra>` ile ister.
 
+- Taşınabilir sürüm (`config.PortableRole`, `-ldflags -X` ile gömülür): rol değişmez, veri `%LOCALAPPDATA%\Sinif`, `acl` ve UAC kullanılmaz, eşleşme her onayda doğrudan yazılır. Kurulu kopya varsa (`ProgramData\Sinif\role.json`) açılmaz. Güvenlik duvarı kuralı ve zamanlanmış görev yoktur.
+
 ## Bilinen sınırlar
 
 - Öğrenci kendi bilgisayarının anahtarını okuyabilir. Bu anahtar yalnızca o bilgisayar adına öğretmene bağlanmaya yarar; başka bilgisayarı izleme veya kontrol yetkisi vermez.
@@ -65,7 +68,10 @@ make check                test + windows
 - Kurulum dosyası imzalı değildir; Windows SmartScreen uyarır.
 - Eşleştirme penceresi öğrencinin oturumunda çalışır. Oturumu ele geçirmiş bir program, yönetici hem UAC'ye hem yetkili soruya evet derse o bilgisayarı yanlış öğretmene bağlatabilir.
 - Aynı ağdaki biri öğretmen adıyla bağlantı isteği gönderebilir. Öğrenci onaylarsa o kişi bu bilgisayarı izleyebilir; tek koruma, sorudaki ad ve parmak izine bakmaktır. Eşleşmiş bilgisayarda bile soru çıkabilir.
+- İlk öğretmen kaydı yöneticisiz yazılır (`student/onay`). O bilgisayardaki standart bir kullanıcı, onay sorusu olmadan da bu dosyayı kendi seçtiği öğretmenle oluşturabilir; dosyayı yazarken açık tuttuğu tanıtıcıyla sonradan değiştirebilir. Bu, onay sorusuna "Onayla" demekten fazla yetki vermez. Yöneticinin yazdığı kayıt her zaman önce gelir.
+- Öğretmen, taramada listelenen satırın gerçekten o öğrenci bilgisayarı olduğunu doğrulayamaz. Aynı ağdaki biri başka bir bilgisayarın adıyla görünebilir ve "Bağlan"a basılırsa listeye kendi bilgisayarını ekletebilir. Bunu yapan, yayını görebilir ve izlenen ekran olarak kendi ekranını gösterebilir; başka bir öğrenci bilgisayarına erişemez. TLS, öğretmenin tıkladığı satırdaki parmak izine bağlıdır; IP ile eklemede kaynak adres de denetlenir.
 - Aynı ağda çok sayıda sahte yanıt üreten biri öğretmenin bulunmasını geciktirebilir. Yedek yol, eşleştirme penceresinde IP girmektir.
 - UAC ve kilit ekranı izlenemez; yönetici yetkili pencereler kontrol edilemez.
 - Windows 10'un 2004 öncesi sürümlerinde öğretmen penceresi yayında siyah alan olarak görünür.
 - Yayın öğrencinin klavyesini kilitlemez; öğrenci Alt+Tab ile başka programa geçebilir ama görüntü üstte kalır.
+- Taşınabilir sürümde öğrencinin dosyaları kendisine aittir: öğretmenini değiştirebilir, eşleşmeyi silebilir, kimliğini kopyalayabilir. Program kendiliğinden başlamaz.

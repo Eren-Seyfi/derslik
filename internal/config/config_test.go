@@ -42,3 +42,21 @@ func TestUnknownFlagIsRejected(t *testing.T) {
 		t.Fatal("unknown flag accepted")
 	}
 }
+
+func TestPortable(t *testing.T) {
+	var o Options
+	if err := o.portable(RoleStudent, func() bool { return false }); err != nil {
+		t.Fatal(err)
+	}
+	if !o.Portable || o.Role != RoleStudent || o.DataDir == "" {
+		t.Fatalf("got %+v", o)
+	}
+	o = Options{}
+	if err := o.portable(RoleTeacher, func() bool { return true }); err == nil {
+		t.Fatal("must not run beside an installed copy")
+	}
+	o = Options{Prepare: true}
+	if err := o.portable(RoleStudent, func() bool { return false }); err == nil {
+		t.Fatal("--prepare needs setup")
+	}
+}

@@ -1,9 +1,10 @@
 # Geliştirme: make dev-teacher / make dev-student / make dev-pair
-# Windows:    make windows  (Windows'a kopyalanacak tek dosya: bin/SinifKurulum.exe)
+# Windows:    make windows  (kurulumsuz: bin/Ogretmen.exe ve bin/Ogrenci.exe)
+#             make kurulum  (kurulum dosyası: bin/kurulum/SinifKurulum.exe)
 DEV_TAGS := sinifdev
 DATA     := .devdata
 .NOTPARALLEL:
-.PHONY: bindings frontend dev dev-teacher dev-student dev-pair test check windows
+.PHONY: bindings frontend dev dev-teacher dev-student dev-pair test check windows kurulum
 
 bindings:
 	wails3 generate bindings -ts -silent -f "-tags=$(DEV_TAGS)" . ./internal/shell
@@ -32,23 +33,33 @@ test:
 	cd frontend && npm test --silent
 
 GO_WINDOWS := CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -tags production -ldflags "-s -w -H windowsgui"
+# Kurulumsuz çalışan kopya: rol dosyanın içindedir.
+GO_PORTABLE = CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -tags production -ldflags "-s -w -H windowsgui -X derslik/internal/config.PortableRole=$(1)"
 PAYLOAD    := cmd/setup/payload
 # Microsoft'un "Evergreen Standalone Installer x64" dosyası. Repoya girmez; kurulum belgesine bakın.
 WEBVIEW2   := build/webview2/MicrosoftEdgeWebView2RuntimeInstallerX64.exe
 
-# Kurulum programı iki kez derlenir: boş hali kaldir.exe, dolu hali SinifKurulum.exe olur.
+# bin/ altında yalnızca kurulumsuz çalışan iki dosya kalır.
 windows: frontend
 	wails3 generate syso -arch amd64 -icon build/icon.ico -manifest build/sinif.exe.manifest -info build/info.json -out rsrc_windows_amd64.syso
+	rm -f bin/*.exe
+	$(call GO_PORTABLE,teacher) -o bin/Ogretmen.exe .
+	$(call GO_PORTABLE,student) -o bin/Ogrenci.exe .
+
+# Kurulum dosyası bin/kurulum/ altına çıkar. Kurulum programı iki kez derlenir:
+# boş hali kaldir.exe, dolu hali SinifKurulum.exe olur. Ara dosyalar payload'da kalmaz.
+kurulum: frontend
+	wails3 generate syso -arch amd64 -icon build/icon.ico -manifest build/sinif.exe.manifest -info build/info.json -out rsrc_windows_amd64.syso
 	wails3 generate syso -arch amd64 -icon build/icon.ico -manifest build/kurulum.exe.manifest -info build/kurulum.json -out cmd/setup/rsrc_windows_amd64.syso
-	$(GO_WINDOWS) -o bin/sinif.exe .
-	rm -f $(PAYLOAD)/*.exe
-	$(GO_WINDOWS) -o bin/kaldir.exe ./cmd/setup
-	mv bin/kaldir.exe $(PAYLOAD)/kaldir.exe
-	cp bin/sinif.exe $(PAYLOAD)/sinif.exe
-	if [ -f $(WEBVIEW2) ]; then cp $(WEBVIEW2) $(PAYLOAD)/webview2.exe; fi
-	$(GO_WINDOWS) -o bin/SinifKurulum.exe ./cmd/setup
 	rm -f $(PAYLOAD)/*.exe
 	rm -rf bin/kurulum
+	mkdir -p bin/kurulum
+	$(GO_WINDOWS) -o bin/kurulum/kaldir.exe ./cmd/setup
+	mv bin/kurulum/kaldir.exe $(PAYLOAD)/kaldir.exe
+	$(GO_WINDOWS) -o $(PAYLOAD)/sinif.exe .
+	if [ -f $(WEBVIEW2) ]; then cp $(WEBVIEW2) $(PAYLOAD)/webview2.exe; fi
+	$(GO_WINDOWS) -o bin/kurulum/SinifKurulum.exe ./cmd/setup
+	rm -f $(PAYLOAD)/*.exe
 	@[ -f $(WEBVIEW2) ] || echo "UYARI: WebView2 eklenmedi ($(WEBVIEW2) yok). WebView2'si olmayan bilgisayara kurulum yapılamaz."
 
-check: test windows
+check: test windows kurulum

@@ -88,6 +88,9 @@ func prepareStudent(opts config.Options) error {
 // afterwards, so for that Windows asks for an administrator.
 func savePairing(store student.Store) func(student.Record) error {
 	return func(r student.Record) error {
+		if store.Portable { // the user owns the files anyway
+			return store.SavePairing(r)
+		}
 		if old, err := store.Pairing(); err == nil && old == nil && store.SaveFirst(r) == nil {
 			return nil
 		}
