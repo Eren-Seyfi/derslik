@@ -1,43 +1,39 @@
 <script lang="ts">
-  import { tick } from "svelte";
   import type { DeviceView } from "../../bindings/derslik/internal/teacher";
+  import { seen } from "./when";
 
-  let { device, picture, onenlarge, onrename, onremove, onmove }: {
+  let { device, picture, onenlarge, onedit, onmove }: {
     device: DeviceView;
     picture: number;
     onenlarge: () => void;
-    onrename: (name: string) => Promise<boolean>;
-    onremove: () => void;
+    onedit: () => void;
     onmove: (step: number) => void;
   } = $props();
 
-  const texts: Record<string, string> = {
-    offline: "Bağlı değil",
-    online: "Bağlı",
-    starting: "Ekran bekleniyor",
+  const states: Record<string, string> = {
+    online: "Çevrimiçi",
+    starting: "Çevrimiçi, ekran bekleniyor",
     watching: "İzleniyor",
     update: "Güncelleme gerekli",
-    problem: "Görüntü alınamıyor, yeniden denenecek",
+    problem: "Görüntü alınamıyor",
   };
 
-  let editing = $state(false);
-  let name = $state("");
-  let field = $state<HTMLInputElement>();
-
   const live = $derived(device.status === "watching" && picture > 0);
-
-  async function edit() {
-    name = device.name;
-    editing = true;
-    await tick();
-    field?.select();
-  }
-
-  async function finish(save: boolean) {
-    if (!editing) return;
-    editing = false;
-    if (save && name.trim() !== "" && name.trim() !== device.name) await onrename(name);
-  }
+  const on = $derived(device.status !== "offline" && device.status !== "update");
+  const state = $derived(
+    device.status === "offline"
+      ? device.seenAt > 0 ? `Çevrimdışı · son görülme ${seen(device.seenAt)}` : "Henüz bağlanmadı"
+      : states[device.status],
+  );
+  const screenText = $derived.by(() => {
+    switch (device.status) {
+      case "offline": return "Bilgisayar kapalı ya da program açık değil";
+      case "update": return "Bu bilgisayardaki programı güncelleyin";
+      case "problem": return "Görüntü alınamıyor, yeniden denenecek";
+      case "starting": return "Ekran bekleniyor";
+      default: return "Ders başlayınca ekran burada görünür";
+    }
+  });
 
   function keys(event: KeyboardEvent) {
     if (!event.altKey || (event.key !== "ArrowLeft" && event.key !== "ArrowRight")) return;
@@ -46,35 +42,37 @@
   }
 </script>
 
-<article class={device.status}>
+<article class={[device.status, { on }]}>
   {#if live}
     <button class="screen" onclick={onenlarge} title="Büyüt" aria-label={`${device.name} ekranını büyüt`}>
       <img src={`/frames/${device.id}?s=${picture}`} alt="" draggable="false" />
     </button>
   {:else}
-    <div class="screen"><span>{texts[device.status]}</span></div>
+    <div class="screen"><span>{screenText}</span></div>
   {/if}
-  <footer>
-    {#if editing}
-      <input bind:value={name} bind:this={field} maxlength="64" aria-label="Cihaz adı"
-        onblur={() => finish(true)}
-        onkeydown={(e) => {
-          if (e.key === "Enter") void finish(true);
-          if (e.key === "Escape") void finish(false);
-        }} />
-    {:else}
-      <button class="name" onclick={edit} onkeydown={keys}
-        title={`${device.hostname}. Adı değiştirmek için tıklayın, sırayı değiştirmek için sürükleyin veya Alt ile ok tuşlarını kullanın.`}>
-        {device.name}
-      </button>
-      <button class="remove" onclick={onremove} aria-label={`${device.name} cihazını sil`} title="Cihazı sil">
-        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 4 8 8M12 4l-8 8" /></svg>
-      </button>
-    {/if}
-  </footer>
+  <div class="body">
+    <div class="text">
+      <p class="state" role="status"><i aria-hidden="true"></i>{state}</p>
+      <h3 title={device.name}>{device.name}</h3>
+      <p class="address">{device.address || "IP adresi henüz bilinmiyor"}</p>
+    </div>
+    <button class="edit" onclick={onedit} onkeydown={keys} aria-label={`${device.name} cihazını düzenle`}
+      title="Düzenle. Sırayı değiştirmek için kartı sürükleyin veya Alt ile ok tuşlarını kullanın.">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4zM13.5 6.5l4 4" /></svg>
+    </button>
+  </div>
 </article>
 
 <style>
+  article {
+    overflow: hidden;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: #fff;
+  }
+  article.watching { border-color: var(--chalk); box-shadow: 0 0 0 2px var(--chalk); }
+  article.update, article.problem { border-color: var(--alarm); }
+
   .screen {
     width: 100%;
     padding: 0;
@@ -82,33 +80,37 @@
     display: grid;
     place-items: center;
     overflow: hidden;
-    border: 3px solid var(--screen);
-    border-radius: 6px;
+    border: none;
+    border-radius: 0;
     background: var(--screen);
-    color: #dfe6e1;
+    color: #c9d3cd;
+    font-size: 0.85rem;
     text-align: center;
   }
-  .watching .screen { border-color: var(--chalk); }
-  button.screen:hover { border-color: var(--board); }
-  .offline .screen { border-color: var(--line); background: #e3e8e4; color: var(--ink-soft); }
-  .update .screen, .problem .screen { border-color: var(--alarm); }
-  .screen span { padding: 0 0.75rem; }
+  button.screen:hover { outline: 3px solid var(--board); outline-offset: -3px; }
+  .offline .screen, .update .screen { background: #e6ebe7; color: var(--ink-soft); }
+  .screen span { padding: 0 1rem; }
   img { width: 100%; height: 100%; object-fit: contain; display: block; }
 
-  footer { display: flex; align-items: center; gap: 0.25rem; margin-top: 0.3rem; min-height: 2rem; }
-  input { width: 100%; padding: 0.15rem 0.4rem; }
-  .name {
-    flex: 1;
-    min-width: 0;
-    padding: 0.15rem 0.3rem;
-    border-color: transparent;
-    background: none;
-    text-align: left;
-    font-weight: 600;
+  .body { display: flex; align-items: flex-start; gap: 0.5rem; padding: 0.6rem 0.5rem 0.7rem 0.8rem; }
+  .text { flex: 1; min-width: 0; }
+  .state { display: flex; align-items: center; gap: 0.4rem; margin: 0; font-size: 0.8rem; color: var(--ink-soft); }
+  i { flex: none; width: 0.55rem; height: 0.55rem; border-radius: 50%; background: #a9b4ad; }
+  .on i { background: var(--on); }
+  .on .state { color: var(--on); font-weight: 600; }
+  .watching .state { color: var(--ink); }
+  .update i, .problem i { background: var(--alarm); }
+  .update .state, .problem .state { color: var(--alarm); font-weight: 600; }
+  h3 {
+    margin: 0.15rem 0 0;
+    font-size: 1.05rem;
+    font-weight: 650;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  .remove { padding: 0.3rem; border-color: transparent; background: none; color: var(--ink-soft); line-height: 0; }
-  svg { width: 1rem; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; }
+  .address { margin: 0; font-size: 0.85rem; color: var(--ink-soft); font-variant-numeric: tabular-nums; }
+  .edit { flex: none; padding: 0.4rem; border-color: transparent; background: none; color: var(--ink-soft); line-height: 0; }
+  .edit:hover { border-color: var(--line); color: var(--ink); }
+  svg { width: 1.1rem; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
 </style>

@@ -40,7 +40,7 @@ func runStudent(assets fs.FS, icon, trayIcon []byte, opts config.Options) error 
 		}
 	}
 	var window *pairWindow
-	pair := student.NewPairMode(store, hostname(), student.DefaultNetwork(), log, savePairing(store), func() { window.show() })
+	pair := student.NewPairMode(store, studentName(), student.DefaultNetwork(), log, savePairing(store), func() { window.show() })
 	pair.Prepare = func() error { return runElevated("--prepare") }
 	if opts.Portable {
 		pair.Prepare = func() error { return createIdentity(store) }
@@ -70,7 +70,7 @@ func runStudent(assets fs.FS, icon, trayIcon []byte, opts config.Options) error 
 	notice := newIndicator(app, page, cast)
 	pointer := cursor.NewPointer(log)
 	app.OnShutdown(func() { pointer.Mark(false) })
-	agent := student.NewAgent(store, hostname(), capture.New(), input.New(log), pointer,
+	agent := student.NewAgent(store, studentName(), capture.New(), input.New(log), pointer,
 		notice, newProjector(app, cast, notice), log)
 	pair.OnPaired = func() {
 		agent.Wake()

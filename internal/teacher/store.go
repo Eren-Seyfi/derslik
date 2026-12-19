@@ -5,6 +5,7 @@ package teacher
 import (
 	"errors"
 	"io/fs"
+	"net/netip"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -26,8 +27,12 @@ var (
 type Device struct {
 	Fingerprint identity.Fingerprint `json:"fingerprint"`
 	Name        string               `json:"name"`
-	Hostname    string               `json:"hostname"`
-	PairedAt    time.Time            `json:"pairedAt"`
+	// Hostname is the name the student program gives: since 0.6 the user
+	// logged in there, not the computer.
+	Hostname string     `json:"hostname"`
+	PairedAt time.Time  `json:"pairedAt"`
+	Address  netip.Addr `json:"address,omitzero"` // of the last connection
+	SeenAt   time.Time  `json:"seenAt,omitzero"`  // last connected
 }
 
 // Store is the saved device list. Every change reaches the disk before it
@@ -91,15 +96,38 @@ func (s *Store) change(edit func([]Device) ([]Device, error)) error {
 func (s *Store) Add(fp identity.Fingerprint, hostname string) (Device, error) {
 	var d Device
 	err := s.change(func(list []Device) ([]Device, error) {
-		d = Device{fp, hostname, hostname, time.Now().UTC()}
+		d = Device{Fingerprint: fp, Name: hostname, Hostname: hostname, PairedAt: time.Now().UTC()}
 		if i := index(list, fp); i >= 0 {
-			d.Name = list[i].Name
+			d.Name, d.Address, d.SeenAt = list[i].Name, list[i].Address, list[i].SeenAt
 			list[i] = d
 			return list, nil
 		}
 		return append(list, d), nil
 	})
 	return d, err
+}
+
+// Seen notes a connection, or its end when hostname is empty. A name the
+// teacher never changed follows the student's.
+func (s *Store) Seen(fp identity.Fingerprint, hostname string, addr netip.Addr, at time.Time) error {
+	return s.change(func(list []Device) ([]Device, error) {
+		i := index(list, fp)
+		if i < 0 {
+			return nil, ErrUnknownDevice
+		}
+		d := &list[i]
+		if hostname != "" && hostname != d.Hostname {
+			if d.Name == d.Hostname {
+				d.Name = hostname
+			}
+			d.Hostname = hostname
+		}
+		if addr.IsValid() {
+			d.Address = addr
+		}
+		d.SeenAt = at.UTC()
+		return list, nil
+	})
 }
 
 func (s *Store) Rename(fp identity.Fingerprint, name string) error {

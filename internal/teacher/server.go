@@ -210,7 +210,11 @@ func (s *Server) serve(ctx context.Context, c *transport.Conn, cs *tls.Connectio
 	if !ok {
 		return
 	}
-	defer s.unregister(sess)
+	s.seen(peer.Fingerprint, hello.Hostname, from)
+	defer func() {
+		s.unregister(sess)
+		s.seen(peer.Fingerprint, "", netip.Addr{})
+	}()
 	s.cfg.Log.Info("öğrenci bağlandı", "cihaz", peer.Fingerprint.Short(), "adres", from)
 	go s.write(ctx, sess)
 	go s.writePictures(ctx, sess)
@@ -280,6 +284,16 @@ func (s *Server) register(ctx context.Context, peer identity.VerifiedPeer, c *tr
 	s.mu.Unlock()
 	s.cfg.OnChange()
 	return sess, ctx, true
+}
+
+// seen keeps what the grid shows of a computer that is gone. A device removed
+// meanwhile is no error.
+func (s *Server) seen(fp identity.Fingerprint, hostname string, from netip.Addr) {
+	err := s.store.Seen(fp, hostname, from, time.Now())
+	if err != nil && !errors.Is(err, ErrUnknownDevice) {
+		s.cfg.Log.Warn("cihaz bilgisi kaydedilemedi", "cihaz", fp.Short(), "hata", err)
+	}
+	s.cfg.OnChange()
 }
 
 func (s *Server) unregister(sess *session) {
@@ -478,7 +492,11 @@ func (s *Server) Remove(fp identity.Fingerprint) error {
 type DeviceView struct {
 	ID       string `json:"id"`
 	Name     string `json:"name"`
-	Hostname string `json:"hostname"`
+	Hostname string `json:"hostname"` // the user logged in there
+	Address  string `json:"address"`  // empty before the first connection
+	Print    string `json:"print"`    // fingerprint for people to compare
+	PairedAt int64  `json:"pairedAt"` // Unix milliseconds
+	SeenAt   int64  `json:"seenAt"`   // Unix milliseconds, zero if never
 	Status   Status `json:"status"`
 	Seq      uint32 `json:"seq"`     // zero while there is no picture
 	Showing  bool   `json:"showing"` // the broadcast is on this screen
@@ -490,7 +508,14 @@ func (s *Server) Devices() []DeviceView {
 	defer s.mu.Unlock()
 	out := []DeviceView{}
 	for _, d := range s.store.List() {
-		v := DeviceView{ID: d.Fingerprint.String(), Name: d.Name, Hostname: d.Hostname, Status: StatusOffline}
+		v := DeviceView{ID: d.Fingerprint.String(), Name: d.Name, Hostname: d.Hostname, Print: d.Fingerprint.Display(),
+			PairedAt: d.PairedAt.UnixMilli(), Status: StatusOffline}
+		if d.Address.IsValid() {
+			v.Address = d.Address.String()
+		}
+		if !d.SeenAt.IsZero() {
+			v.SeenAt = d.SeenAt.UnixMilli()
+		}
 		if s.outdated[d.Fingerprint] {
 			v.Status = StatusUpdate
 		}

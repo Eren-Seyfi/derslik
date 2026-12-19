@@ -40,6 +40,8 @@ Listede çıkmayan bir bilgisayar için **Cihaz ekle**ye basın, öğrenci bilgi
 
 **Reddet**e basılırsa veya soru yanıtsız kalırsa o bilgisayara bir süre yeniden sorulamaz. Öğrenci bilgisayarında Başlat menüsünden **Öğretmenle eşleştir**i açmak bu bekleme süresini kaldırır. Öğretmen bilgisayarı listede hiç çıkmıyorsa aynı pencerede **Öğretmen bulunamıyorsa**ya basıp öğretmen bilgisayarının IP adresini yazın.
 
+Listede ve kartta öğrenci bilgisayarında oturum açmış kullanıcının adı görünür (Ayarlar > Hesaplar > Bilgileriniz'deki ad). Kartın altındaki kalem düğmesiyle karta başka bir ad verebilir, IP adresini, son görülme zamanını ve parmak izini görebilir, cihazı silebilirsiniz. "Çevrimdışı", bilgisayarın kapalı olduğunu ya da öğrenci programının açık olmadığını gösterir.
+
 Öğretmen ve öğrenci bilgisayarları aynı sürümde olmalıdır. Sürümü farklı bilgisayarlar listede "sürümü farklı" diye görünür ve bağlanamaz.
 
 ## Sessiz kurulum

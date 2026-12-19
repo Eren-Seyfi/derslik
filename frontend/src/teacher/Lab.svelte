@@ -4,6 +4,7 @@
   import AddByAddress from "./AddByAddress.svelte";
   import Backup from "./Backup.svelte";
   import type { Classroom } from "./classroom.svelte";
+  import DeviceEdit from "./DeviceEdit.svelte";
   import DeviceTile from "./DeviceTile.svelte";
   import RemoveDevice from "./RemoveDevice.svelte";
   import Scan from "./Scan.svelte";
@@ -18,6 +19,9 @@
   let adding = $state<"" | "scan" | "address">("");
   let backingUp = $state(false);
   let removing = $state.raw<DeviceView>();
+  let editingId = $state("");
+  // Follows the list from Go, so the dialog shows the device as it is now.
+  const editing = $derived(devices.find((d) => d.id === editingId));
   let busy = $state(false);
   let now = $state(Date.now());
 
@@ -52,6 +56,7 @@
   async function remove() {
     const id = removing?.id; // read before closing the dialog clears it
     removing = undefined;
+    editingId = "";
     if (id) await room.run(() => Service.RemoveDevice(id));
   }
 
@@ -142,9 +147,8 @@
           <DeviceTile
             {device}
             picture={room.pictures[device.id] ?? 0}
-            onrename={(name) => room.run(() => Service.RenameDevice(device.id, name))}
             onenlarge={() => room.run(() => Service.Enlarge(device.id))}
-            onremove={() => (removing = device)}
+            onedit={() => (editingId = device.id)}
             onmove={(step) => moveBy(index, step)}
           />
         </li>
@@ -160,6 +164,15 @@
 {/if}
 {#if backingUp}
   <Backup onclose={() => (backingUp = false)} />
+{/if}
+{#if editing && !removing}
+  <DeviceEdit
+    device={editing}
+    error={room.error}
+    onrename={(name) => room.run(() => Service.RenameDevice(editing.id, name))}
+    onremove={() => (removing = editing)}
+    onclose={() => (editingId = "")}
+  />
 {/if}
 {#if removing}
   <RemoveDevice name={removing.name} onclose={() => (removing = undefined)} onconfirm={remove} />
@@ -197,7 +210,7 @@
     overflow: auto;
     list-style: none;
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(13.5rem, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr));
     align-content: start;
     gap: 1.25rem 1rem;
   }

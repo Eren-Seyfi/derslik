@@ -2,7 +2,7 @@
 
 Okul laboratuvarı için yerel ağda çalışan sınıf yönetimi. Geliştirme Linux'ta, hedef Windows 10/11 amd64. Go + Wails v3.1.0 + Svelte 5. Arayüz metinleri Türkçe, kod adları İngilizce. Modül adı `derslik`, program `sinif.exe`.
 
-**Durum:** Beş aşama ve sonrasındaki değişiklikler (kodsuz eşleştirme, kırmızı imleç, kendiliğinden ayarlanan yayın kalitesi; sürüm 0.6.0) kodlandı. Aşama 4, 5 ve 0.6.0 gerçek Windows'ta henüz denenmedi.
+**Durum:** Beş aşama ve sonrasındaki değişiklikler (kodsuz eşleştirme, kırmızı imleç, kendiliğinden ayarlanan yayın kalitesi; sürüm 0.6.1) kodlandı. Aşama 4, 5 ve 0.6.0 gerçek Windows'ta henüz denenmedi.
 
 Ayrıntılar: `docs/superpowers/specs/2026-12-16-asama-1-design.md` (en üstteki "Yapılan hali" bölümü önceliklidir), `docs/superpowers/specs/2026-12-16-asama-3-notlar.md`, `docs/superpowers/specs/2026-12-16-asama-4-notlar.md`, `docs/superpowers/specs/2026-12-16-asama-5-notlar.md`, `docs/superpowers/specs/2026-12-19-0.6-notlar.md` (eşleştirme bunlardan sonra değişti, en günceli bu). Kullanıcı belgesi: `docs/kurulum.md`.
 
@@ -57,6 +57,8 @@ make check                test + windows + kurulum
 - Izgara 320x180, 1 FPS; büyütülen öğrenci tam çözünürlük, 15 FPS; yalnızca birincil ekran. Wails Windows'ta akış yanıtı veremediği için arayüz her kareyi `/frames/<id>?s=<sıra>` ile ister.
 
 - Taşınabilir sürüm (`config.PortableRole`, `-ldflags -X` ile gömülür): rol değişmez, veri `%LOCALAPPDATA%\Sinif`, `acl` ve UAC kullanılmaz, eşleşme her onayda doğrudan yazılır. Kurulu kopya varsa (`ProgramData\Sinif\role.json`) açılmaz. Güvenlik duvarı kuralı ve zamanlanmış görev yoktur.
+
+- Öğrenci kendini oturumdaki kullanıcının adıyla tanıtır (`shell.studentName`: etki alanı görünen adı, yerel hesabın tam adı, yoksa hesap adı); bilgisayar adı gösterilmez. Öğretmen son adı, IP'yi ve son görülme zamanını `devices.json`'da tutar. Öğretmenin değiştirmediği ad, öğrencinin adını izler.
 
 ## Bilinen sınırlar
 
