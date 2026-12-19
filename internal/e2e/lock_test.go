@@ -137,3 +137,24 @@ func TestLessonEndUnlocks(t *testing.T) {
 	l.ok(l.svc.StopLesson())
 	eventually(t, "unlocked", p.bolt.is(teacher.LockOff))
 }
+
+// However control ends, the teacher's input loses its pass: otherwise any
+// program on the student computer could fake input through a later lock.
+func TestControlEndRevokesPass(t *testing.T) {
+	for name, end := range map[string]func(*lab, *pupil){
+		"connection lost": func(l *lab, p *pupil) { p.stop() },
+		"lesson stopped":  func(l *lab, p *pupil) { l.ok(l.svc.StopLesson()) },
+		"back to grid":    func(l *lab, p *pupil) { l.ok(l.svc.Shrink()) },
+		"teacher closed":  func(l *lab, p *pupil) { l.svc.Close() },
+		"teacher silent":  func(l *lab, p *pupil) { l.control(teacher.ControlFailed) },
+		"indicator gone":  func(l *lab, p *pupil) { p.ind.setFails(true) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			l, p := controlled(t)
+			allowed := func() bool { p.bolt.mu.Lock(); defer p.bolt.mu.Unlock(); return p.bolt.teacher }
+			eventually(t, "teacher allowed", allowed)
+			end(l, p)
+			eventually(t, "teacher no longer allowed", func() bool { return !allowed() })
+		})
+	}
+}

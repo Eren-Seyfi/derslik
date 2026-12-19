@@ -180,13 +180,15 @@ type pupil struct {
 	hands  *hands
 	wall   *wall
 	bolt   *bolt
+	inbox  string
+	post   *post
 	status atomic.Value
 	stop   context.CancelFunc
 	agent  atomic.Pointer[student.Agent]
 }
 
 func (l *lab) pupil(name string) *pupil {
-	p := &pupil{name: name, store: student.Store{Dir: filepath.Join(l.T.TempDir(), "student")}, ind: &indicator{}, wall: &wall{}, bolt: &bolt{}}
+	p := &pupil{name: name, store: student.Store{Dir: filepath.Join(l.T.TempDir(), "student")}, ind: &indicator{}, wall: &wall{}, bolt: &bolt{}, inbox: filepath.Join(l.T.TempDir(), "Sınıf"), post: &post{}}
 	p.cam = &camera{ind: p.ind}
 	p.hands = &hands{ind: p.ind}
 	p.status.Store(student.Status(""))
@@ -222,9 +224,8 @@ func (l *lab) pair(p *pupil) {
 	l.ok(l.svc.Connect(l.nearby(p.name).ID))
 	l.approve(pm)
 	eventually(l.T, p.name+" added", func() bool { return l.nearby(p.name).State == teacher.AskAdded })
-	if s := pm.State(); s.PairedName != "OGRETMEN" || s.Request != "" {
-		l.Fatalf("pair screen: %+v", s)
-	}
+	// The student finishes a moment after the teacher.
+	eventually(l.T, p.name+" pair screen", func() bool { s := pm.State(); return s.PairedName == "OGRETMEN" && s.Request == "" && !s.Linking })
 }
 
 // approve presses the button once the question is on screen.
@@ -237,6 +238,7 @@ func (l *lab) approve(pm *student.PairMode) {
 func (l *lab) run(p *pupil) {
 	a := student.NewAgent(p.store, p.name, p.cam, p.hands, p.hands, p.ind, p.wall, p.bolt, slog.New(slog.DiscardHandler))
 	a.Policy, a.Seeker = policy, l.net.Seeker
+	a.Inbox = student.Inbox{Dir: p.inbox, Notice: p.post, Free: p.post.free}
 	a.OnStatus = func(s student.Status) { p.status.Store(s) }
 	a.Wait = func(int) time.Duration { return 50 * time.Millisecond }
 	a.RecheckPairing = 100 * time.Millisecond

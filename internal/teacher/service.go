@@ -34,6 +34,7 @@ type State struct {
 	Control       Control      `json:"control"`
 	Broadcast     Broadcast    `json:"broadcast"`
 	Lock          Lock         `json:"lock"`
+	Files         FilesView    `json:"files"`
 }
 
 // Service is the teacher interface's only way into the program.
@@ -78,7 +79,7 @@ func (s *Service) State() State {
 		}
 		return State{Phase: phase, Devices: []DeviceView{}, Control: ControlOff, Broadcast: BroadcastOff}
 	}
-	st := State{Phase: PhaseOpen, Fingerprint: srv.id.Fingerprint().Display(), Devices: srv.Devices(), Broadcast: srv.Broadcast(), Lock: srv.Locked()}
+	st := State{Phase: PhaseOpen, Fingerprint: srv.id.Fingerprint().Display(), Devices: srv.Devices(), Broadcast: srv.Broadcast(), Lock: srv.Locked(), Files: srv.Files()}
 	st.Enlarged, st.Control = srv.Enlarged()
 	if start, ok := srv.Lesson(); ok {
 		st.Lesson, st.LessonSeconds = true, int(time.Since(start).Seconds())
@@ -214,6 +215,38 @@ func (s *Service) SetLock(mode Lock) error {
 		return err
 	}
 	return srv.SetLock(mode)
+}
+
+// ChooseFiles asks for files, or with folder for one folder, to send.
+func (s *Service) ChooseFiles(folder bool) ([]Pick, error) {
+	srv, err := s.open()
+	if err != nil {
+		return nil, err
+	}
+	picks, err := srv.Choose(folder)
+	if picks == nil {
+		picks = []Pick{}
+	}
+	return picks, err
+}
+
+// SendFiles sends the chosen files and folders to every connected student.
+func (s *Service) SendFiles(paths []string) error {
+	srv, err := s.open()
+	if err != nil {
+		return err
+	}
+	return srv.SendFiles(paths)
+}
+
+// CancelFiles stops the sending.
+func (s *Service) CancelFiles() error {
+	srv, err := s.open()
+	if err != nil {
+		return err
+	}
+	srv.CancelFiles()
+	return nil
 }
 
 func (s *Service) StartControl() error {

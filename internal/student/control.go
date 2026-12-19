@@ -147,5 +147,6 @@ func (c *control) close() {
 	c.open = false
 	if c.id != 0 {
 		c.release()
+		c.onChange(false) // the teacher's input loses its pass through a lock
 	}
 }

@@ -40,6 +40,27 @@ func pickBackup(app *application.App, window application.Window, save bool, name
 	return path, err
 }
 
+// pickSend asks for files to send, or for one folder: the Windows dialog
+// cannot offer both at once.
+func pickSend(app *application.App, window application.Window, folder bool) ([]string, error) {
+	d := app.Dialog.OpenFile().AttachToWindow(window)
+	var paths []string
+	var err error
+	if folder {
+		var p string
+		p, err = d.SetTitle("Öğrencilere gönderilecek klasörü seçin").CanChooseDirectories(true).CanChooseFiles(false).PromptForSingleSelection()
+		if p != "" {
+			paths = []string{p}
+		}
+	} else {
+		paths, err = d.SetTitle("Öğrencilere gönderilecek dosyaları seçin").PromptForMultipleSelection()
+	}
+	if err != nil && strings.Contains(err.Error(), "cancelled") {
+		return nil, nil
+	}
+	return paths, err
+}
+
 func runTeacher(assets fs.FS, icon []byte, opts config.Options) error {
 	log := openLog(filepath.Join(opts.TeacherDir(), "logs", "app.log"))
 	var app *application.App
@@ -57,6 +78,7 @@ func runTeacher(assets fs.FS, icon []byte, opts config.Options) error {
 		OnBroadcast: func(on bool) { window.SetContentProtection(on) },
 		Covered:     func() bool { return !window.IsVisible() || hiddenFromCapture(window.NativeWindow()) },
 		PickFile:    func(save bool, name string) (string, error) { return pickBackup(app, window, save, name) },
+		PickSend:    func(folder bool) ([]string, error) { return pickSend(app, window, folder) },
 	})
 	if err != nil {
 		return err

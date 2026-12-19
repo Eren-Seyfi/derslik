@@ -69,6 +69,8 @@ type ServerConfig struct {
 
 	// PickFile asks for the backup file to write or read; "" means none.
 	PickFile func(save bool, name string) (string, error)
+	// PickSend asks for files, or for one folder, to send to the students.
+	PickSend func(folder bool) ([]string, error)
 }
 
 // Server exists only while the teacher is logged in.
@@ -97,12 +99,15 @@ type Server struct {
 	broadcastID   uint32
 	lock          lockState
 	lockID        uint32
+	files         *transfer // the last sending of files, see files.go
+	transferID    uint32
 }
 
 // session is one connected student. Fields below mu belong to Server.mu.
 type session struct {
 	fp     identity.Fingerprint
 	conn   *transport.Conn
+	ctx    context.Context // ends with the connection
 	cancel context.CancelFunc
 	out    chan protocol.Message
 	done   <-chan struct{}
@@ -257,7 +262,7 @@ func (s *Server) serve(ctx context.Context, c *transport.Conn, cs *tls.Connectio
 			}
 			return
 		}
-		if f != nil {
+		if f, ok := f.(*protocol.Frame); ok {
 			s.onFrame(sess, f)
 			continue
 		}
@@ -274,6 +279,8 @@ func (s *Server) serve(ctx context.Context, c *transport.Conn, cs *tls.Connectio
 			s.onShowing(sess, m)
 		case protocol.Locked:
 			s.onLocked(sess, m)
+		case protocol.FilesResult:
+			s.onFilesResult(sess, m)
 		default:
 			return
 		}
@@ -284,7 +291,7 @@ func (s *Server) serve(ctx context.Context, c *transport.Conn, cs *tls.Connectio
 func (s *Server) register(ctx context.Context, peer identity.VerifiedPeer, c *transport.Conn) (*session, context.Context, bool) {
 	ctx, cancel := context.WithCancel(ctx)
 	stop := context.AfterFunc(s.ctx, cancel)
-	sess := &session{fp: peer.Fingerprint, conn: c, out: make(chan protocol.Message, 16), done: ctx.Done(), control: ControlOff,
+	sess := &session{fp: peer.Fingerprint, conn: c, ctx: ctx, out: make(chan protocol.Message, 16), done: ctx.Done(), control: ControlOff,
 		pictures: stream.NewLatest[[]byte](),
 		cancel:   func() { stop(); cancel() }}
 
@@ -333,6 +340,7 @@ func (s *Server) unregister(sess *session) {
 	s.mu.Lock()
 	if s.sessions[sess.fp] == sess {
 		s.endWatch(sess, "disconnected")
+		s.endFiles(sess)
 		delete(s.sessions, sess.fp)
 	}
 	s.mu.Unlock()
@@ -523,17 +531,21 @@ func (s *Server) Remove(fp identity.Fingerprint) error {
 
 // DeviceView is one tile of the grid.
 type DeviceView struct {
-	ID       string     `json:"id"`
-	Name     string     `json:"name"`
-	Hostname string     `json:"hostname"` // the user logged in there
-	Address  string     `json:"address"`  // empty before the first connection
-	Print    string     `json:"print"`    // fingerprint for people to compare
-	PairedAt int64      `json:"pairedAt"` // Unix milliseconds
-	SeenAt   int64      `json:"seenAt"`   // Unix milliseconds, zero if never
-	Status   Status     `json:"status"`
-	Lock     DeviceLock `json:"lock"`
-	Seq      uint32     `json:"seq"`     // zero while there is no picture
-	Showing  bool       `json:"showing"` // the broadcast is on this screen
+	ID       string      `json:"id"`
+	Name     string      `json:"name"`
+	Hostname string      `json:"hostname"` // the user logged in there
+	Address  string      `json:"address"`  // empty before the first connection
+	Print    string      `json:"print"`    // fingerprint for people to compare
+	PairedAt int64       `json:"pairedAt"` // Unix milliseconds
+	SeenAt   int64       `json:"seenAt"`   // Unix milliseconds, zero if never
+	Status   Status      `json:"status"`
+	Lock     DeviceLock  `json:"lock"`
+	Files    DeviceFiles `json:"files"`
+	// FilesPercent is how much of the sending went out; FilesReason why it failed.
+	FilesPercent int    `json:"filesPercent"`
+	FilesReason  string `json:"filesReason"`
+	Seq          uint32 `json:"seq"`     // zero while there is no picture
+	Showing      bool   `json:"showing"` // the broadcast is on this screen
 }
 
 // Devices returns the grid in its saved order.
@@ -553,6 +565,7 @@ func (s *Server) Devices() []DeviceView {
 		if s.outdated[d.Fingerprint] {
 			v.Status = StatusUpdate
 		}
+		v.Files, v.FilesPercent, v.FilesReason = s.deviceFiles(d.Fingerprint)
 		if sess := s.sessions[d.Fingerprint]; sess != nil {
 			v.Showing = sess.showing
 			v.Lock = s.deviceLock(sess)

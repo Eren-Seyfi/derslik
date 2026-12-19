@@ -112,9 +112,10 @@ func (c *Conn) write(ctx context.Context, t websocket.MessageType, b []byte) err
 	return c.ws.Write(ctx, t, b)
 }
 
-// Recv returns either a message or a frame. Anything invalid is an error, and
-// the caller must then drop the connection.
-func (c *Conn) Recv(ctx context.Context) (protocol.Message, *protocol.Frame, error) {
+// Recv returns either a message or a binary one: a picture or a piece of a
+// file. Anything invalid is an error, and the caller must then drop the
+// connection.
+func (c *Conn) Recv(ctx context.Context) (protocol.Message, protocol.Binary, error) {
 	t, b, err := c.ws.Read(ctx)
 	if err != nil {
 		return nil, nil, err
@@ -123,11 +124,16 @@ func (c *Conn) Recv(ctx context.Context) (protocol.Message, *protocol.Frame, err
 		m, err := protocol.Decode(c.in, b)
 		return m, nil, err
 	}
-	f, err := protocol.DecodeFrame(c.in, b)
+	bin, err := protocol.DecodeBinary(c.in, b)
 	if err != nil {
 		return nil, nil, err
 	}
-	return nil, &f, nil
+	return nil, bin, nil
+}
+
+// SendChunk sends a piece of a file made by protocol.EncodeChunk.
+func (c *Conn) SendChunk(ctx context.Context, b []byte) error {
+	return c.write(ctx, websocket.MessageBinary, b)
 }
 
 // RecvMessage waits for one message of type T.

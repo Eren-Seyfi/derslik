@@ -13,7 +13,7 @@ import (
 )
 
 // Version changes whenever the two sides can no longer talk to each other.
-const Version = 5
+const Version = 6
 
 const (
 	MaxText  = 16 << 10
@@ -325,11 +325,13 @@ func CleanName(s, fallback string) string {
 // decoders lists the only messages each side may send.
 var decoders = map[Direction]map[string]func([]byte) (Message, error){
 	FromStudent: {"hello": into[Hello], "watch_started": into[WatchStarted], "watch_stopped": into[WatchStopped],
-		"control_started": into[ControlStarted], "control_stopped": into[ControlStopped], "broadcast_showing": into[BroadcastShowing], "locked": into[Locked]},
+		"control_started": into[ControlStarted], "control_stopped": into[ControlStopped], "broadcast_showing": into[BroadcastShowing], "locked": into[Locked],
+		"files_result": into[FilesResult]},
 	FromTeacher: {"welcome": into[Welcome], "watch_start": into[WatchStart], "watch_stop": into[WatchStop],
 		"watch_view": into[WatchView], "control_start": into[ControlStart], "control_stop": into[ControlStop], "input": into[Input],
 		"broadcast_start": into[BroadcastStart], "broadcast_stop": into[BroadcastStop],
-		"broadcast_alive": into[BroadcastAlive], "lock": into[Lock], "unlock": into[Unlock]},
+		"broadcast_alive": into[BroadcastAlive], "lock": into[Lock], "unlock": into[Unlock],
+		"files_start": into[FilesStart], "file_entry": into[FileEntry], "files_end": into[FilesEnd], "files_cancel": into[FilesCancel]},
 	PairFromStudent: {"pair_hello": into[PairHello], "pair_done": into[PairDone]},
 	PairFromTeacher: {"pair_accept": into[PairAccept]},
 }

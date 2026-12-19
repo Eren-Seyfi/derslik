@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import { Lock, Service, type DeviceView } from "../../bindings/derslik/internal/teacher";
+  import { Lock, Service, type DeviceView, type FilesView } from "../../bindings/derslik/internal/teacher";
   import AddByAddress from "./AddByAddress.svelte";
   import Backup from "./Backup.svelte";
   import type { Classroom } from "./classroom.svelte";
@@ -8,13 +8,15 @@
   import DeviceTile from "./DeviceTile.svelte";
   import RemoveDevice from "./RemoveDevice.svelte";
   import Scan from "./Scan.svelte";
+  import SendFiles from "./SendFiles.svelte";
 
-  let { room, devices, lesson, lock, broadcasting }: {
+  let { room, devices, lesson, lock, broadcasting, files }: {
     room: Classroom;
     devices: DeviceView[];
     lesson: boolean;
     lock: Lock;
     broadcasting: boolean;
+    files: FilesView;
   } = $props();
 
   const locked = $derived(lock !== Lock.LockOff);
@@ -26,6 +28,7 @@
 
   let adding = $state<"" | "scan" | "address">("");
   let backingUp = $state(false);
+  let sending = $state(false);
   let removing = $state.raw<DeviceView>();
   let editingId = $state("");
   // Follows the list from Go, so the dialog shows the device as it is now.
@@ -132,7 +135,12 @@
     </button>
   </header>
 
-  <nav aria-label="Cihazlar">
+  <nav aria-label="Araçlar">
+    <button class="send" onclick={() => (sending = true)} disabled={!files.active && online === 0}>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3.5h8l4 4V20a.5.5 0 0 1-.5.5h-11A.5.5 0 0 1 6 20Z" /><path d="M12 17v-6.5M9.2 13.2 12 10.4l2.8 2.8" /></svg>
+      {files.active ? `Dosya gönderiliyor (${files.sent + files.failed}/${files.sent + files.failed + files.sending})` : "Dosya gönder"}
+    </button>
+    <span class="gap"></span>
     <button onclick={() => (adding = "scan")}>Ağı tara</button>
     <button onclick={() => (adding = "address")}>Cihaz ekle</button>
     <button onclick={() => (backingUp = true)} disabled={devices.length === 0}>Yedek al</button>
@@ -188,6 +196,9 @@
 {#if backingUp}
   <Backup onclose={() => (backingUp = false)} />
 {/if}
+{#if sending}
+  <SendFiles {files} {online} onclose={() => (sending = false)} />
+{/if}
 {#if editing && !removing}
   <DeviceEdit
     device={editing}
@@ -227,6 +238,9 @@
   nav { display: flex; gap: 0.4rem; padding: 0.5rem 1.5rem; border-bottom: 1px solid var(--line); background: #fff; }
   nav button { padding: 0.25rem 0.7rem; border-color: transparent; background: none; color: var(--board); font-weight: 600; }
   nav button:hover:not(:disabled) { border-color: var(--line); }
+  nav .gap { flex: 1; }
+  .send { display: flex; align-items: center; gap: 0.4rem; }
+  .send svg { width: 1.15rem; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 
   .problem { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: 0.6rem 1.5rem; background: #f7e3e0; }
   .empty { margin: auto; display: grid; justify-items: center; gap: 0.6rem; padding: 2rem; text-align: center; }

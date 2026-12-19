@@ -55,6 +55,16 @@ Listede ve kartta öğrenci bilgisayarında oturum açmış kullanıcının adı
 
 Kilit yalnızca birincil ekranı kaplar. Ctrl+Alt+Del her zaman çalışır. Kilitlenemeyen bilgisayarın kartında "Kilitlenemedi" yazar.
 
+## Dosya gönderme
+
+Öğretmen programında **Dosya gönder**e basın. **Dosya seç…** ile bir ya da birkaç dosya, **Klasör seç…** ile bir klasör ekleyin; ikisini birden eklemek için düğmelere sırayla basın. **… öğrenciye gönder**e basınca dosyalar o an bağlı bütün öğrenci bilgisayarlarına gider. Zip, resim, belge, video gibi her türlü dosya ve klasör gönderilebilir; bir seferde en çok 10.000 öğe ve 16 GB.
+
+Dosyalar öğrencinin **Belgeler › Sınıf** klasörüne kaydedilir. Öğrencinin ekranının sağ altında bir pencere çıkar; gönderim bitince **Klasörü aç** ile klasörü açabilir. Hiçbir dosya kendiliğinden açılmaz ya da çalıştırılmaz. Öğrencide aynı adlı bir dosya varsa silinmez, yenisi "Ödev (2).docx" gibi bir adla kaydedilir.
+
+Gönderim sürerken kartlarda yüzde görünür. Kart "Dosya alınamadı" diyorsa nedeni yanında yazar: diskte yer yoksa öğrenci bilgisayarında yer açın, bağlantı koptuysa yeniden gönderin. **Gönderimi durdur**, yarım kalan dosyaları öğrencilerden siler. Gönderim başladıktan sonra bağlanan bilgisayar dosyaları almaz.
+
+Gönderim, ekran yayınıyla aynı ağı kullanır; büyük bir dosya giderken yayın kalitesi bir süre düşebilir.
+
 ## Sessiz kurulum
 
 Yönetici yetkisiyle çalıştırın. Hiçbir pencere açılmaz.

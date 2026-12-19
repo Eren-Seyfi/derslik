@@ -48,8 +48,8 @@ type PairState struct {
 	SameTeacher bool `json:"sameTeacher"`
 	// ChangeNeedsAdmin: replacing the current teacher asks Windows for an
 	// administrator. Not in the portable version.
-	ChangeNeedsAdmin bool `json:"changeNeedsAdmin"`
-	PairedName  string `json:"pairedName"`  // teacher paired just now
+	ChangeNeedsAdmin bool   `json:"changeNeedsAdmin"`
+	PairedName       string `json:"pairedName"` // teacher paired just now
 }
 
 // Network says how teachers are reached.

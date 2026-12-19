@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { DeviceLock, type DeviceView } from "../../bindings/derslik/internal/teacher";
+  import { DeviceFiles, DeviceLock, type DeviceView } from "../../bindings/derslik/internal/teacher";
   import { seen } from "./when";
 
   let { device, picture, onenlarge, onedit, onmove }: {
@@ -20,15 +20,28 @@
 
   const live = $derived(device.status === "watching" && picture > 0);
   const on = $derived(device.status !== "offline" && device.status !== "update");
-  const failed = $derived(device.lock === DeviceLock.DeviceLockFailed);
-  const state = $derived(
-    device.status === "offline"
-      ? device.seenAt > 0 ? `Çevrimdışı · son görülme ${seen(device.seenAt)}` : "Henüz bağlanmadı"
-      : failed ? "Kilitlenemedi"
-      : device.lock === DeviceLock.DeviceLocked ? `${states[device.status]} · kilitli`
-      : device.lock === DeviceLock.DeviceLocking ? `${states[device.status]} · kilitleniyor…`
-      : states[device.status],
-  );
+  const filesReasons: Record<string, string> = {
+    no_space: "diskte yer yok",
+    write_failed: "kaydedilemedi",
+    disconnected: "bağlantı koptu",
+  };
+
+  const lockFailed = $derived(device.lock === DeviceLock.DeviceLockFailed);
+  const filesFailed = $derived(device.files === DeviceFiles.FilesFailed);
+  const failed = $derived(lockFailed || filesFailed);
+  const filesReason = $derived(filesReasons[device.filesReason] ?? device.filesReason);
+  const state = $derived.by(() => {
+    if (device.status === "offline") {
+      return device.seenAt > 0 ? `Çevrimdışı · son görülme ${seen(device.seenAt)}` : "Henüz bağlanmadı";
+    }
+    if (lockFailed) return "Kilitlenemedi";
+    if (filesFailed) return `Dosya alınamadı: ${filesReason}`;
+    let text = states[device.status];
+    if (device.lock === DeviceLock.DeviceLocked) text += " · kilitli";
+    if (device.lock === DeviceLock.DeviceLocking) text += " · kilitleniyor…";
+    if (device.files === DeviceFiles.FilesSending) text += ` · dosya %${device.filesPercent}`;
+    return text;
+  });
   const screenText = $derived.by(() => {
     switch (device.status) {
       case "offline": return "Bilgisayar kapalı ya da program açık değil";

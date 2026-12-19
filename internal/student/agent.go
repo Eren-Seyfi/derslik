@@ -56,6 +56,7 @@ type Agent struct {
 	Keyboard  *input.Keyboard
 	Pointer   Pointer
 	Locker    Locker
+	Inbox     Inbox // where files from the teacher go
 	Log       *slog.Logger
 	OnStatus  func(Status)
 
@@ -266,21 +267,30 @@ func (a *Agent) session(ctx context.Context, c *transport.Conn) error {
 	var now *running
 	var cast *broadcast
 	held := &lock{locker: a.Locker, conn: c, log: a.Log}
+	files := &receiver{inbox: a.Inbox, conn: c, log: a.Log}
+	defer files.stop() // after the deferred cancel below: nothing waits on the network
 	defer func() {
 		cancel() // a hanging send must not keep keys pressed or a window up
 		now.stop()
 		cast.stop()
 		held.stop()
+		a.Locker.AllowTeacher(false) // whatever happened to control
 	}()
 	for {
 		m, f, err := c.Recv(ctx)
 		if err != nil {
 			return sessionError(err)
 		}
-		if f != nil {
+		switch f := f.(type) {
+		case *protocol.Frame:
 			// Pictures of a stopped broadcast may still be on their way.
 			if cast != nil && f.ID == cast.id {
 				cast.put(f.Picture)
+			}
+			continue
+		case *protocol.Chunk:
+			if err := files.chunk(ctx, f); err != nil {
+				return err
 			}
 			continue
 		}
@@ -322,6 +332,18 @@ func (a *Agent) session(ctx context.Context, c *transport.Conn) error {
 			held.start(ctx, m)
 		case protocol.Unlock:
 			held.end(m.LockID)
+		case protocol.FilesStart:
+			files.start(ctx, m)
+		case protocol.FileEntry:
+			if err := files.entry(ctx, m); err != nil {
+				return err
+			}
+		case protocol.FilesEnd:
+			if err := files.end(ctx, m); err != nil {
+				return err
+			}
+		case protocol.FilesCancel:
+			files.cancel(m)
 		case protocol.BroadcastStop:
 			if cast != nil && m.BroadcastID == cast.id {
 				cast.stop()

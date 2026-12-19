@@ -16,9 +16,12 @@ import (
 
 var samples = map[Direction][]Message{
 	FromStudent: {Hello{Version, "1.0", "LAB1-PC04"}, WatchStarted{1}, WatchStopped{1, ReasonIndicator},
-		ControlStarted{1}, ControlStopped{1, ReasonTimeout}, Locked{3, true}},
+		ControlStarted{1}, ControlStopped{1, ReasonTimeout}, Locked{3, true},
+		FilesResult{4, true, ""}, FilesResult{4, false, ReasonNoSpace}},
 	FromTeacher: {Welcome{Version}, WatchStart{1, 320, 180, 1}, WatchStop{1},
 		WatchView{1, 1920, 1080, 15}, ControlStart{1}, ControlStop{1}, BroadcastAlive{1}, Lock{2, true}, Unlock{2},
+		FilesStart{4, "Ödev", 2, 10}, FileEntry{4, "Ödev/resim 1.png", 10, false}, FileEntry{4, "Ödev", 0, true},
+		FilesEnd{4}, FilesCancel{4},
 		Input{1, []InputEvent{{Kind: InputMove, X: 0.5, Y: 1}, {Kind: InputKey, Key: 0xe048, Down: true}}}},
 	PairFromStudent: {PairHello{Version, "Öğrenci-3", strings.Repeat("A", RequestLen)}, PairDone{}},
 	PairFromTeacher: {PairAccept{"OGRETMEN"}},

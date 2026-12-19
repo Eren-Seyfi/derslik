@@ -64,6 +64,24 @@ func EncodeFrame(dir Direction, f Frame) ([]byte, error) {
 	return append(b, f.Picture...), nil
 }
 
+// Binary is a picture (*Frame) or a piece of a file (*Chunk).
+type Binary interface{ binary() }
+
+func (*Frame) binary() {}
+
+// DecodeBinary parses a binary message that came from dir. Only the teacher
+// sends file pieces.
+func DecodeBinary(dir Direction, data []byte) (Binary, error) {
+	if dir == FromTeacher && len(data) > 1 && data[0] == frameFormat && data[1] == chunkKind {
+		return decodeChunk(data)
+	}
+	f, err := DecodeFrame(dir, data)
+	if err != nil {
+		return nil, err
+	}
+	return &f, nil
+}
+
 // DecodeFrame parses a picture that came from dir. It checks
 // the header and that the picture really has the announced size. The Picture
 // field aliases data.
