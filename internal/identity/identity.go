@@ -104,8 +104,9 @@ func fromSeed(der, seed []byte) (*Identity, error) {
 	return assemble(der, ed25519.NewKeyFromSeed(seed))
 }
 
-// machineFile is a student identity: the key is protected by the operating
-// system, not by a password.
+// machineFile is an identity whose key is protected by the operating system,
+// not by a password: the student's for the computer, or a teacher's for one
+// Windows user.
 type machineFile struct {
 	Certificate []byte `json:"certificate"`
 	Key         []byte `json:"key"`
@@ -114,26 +115,46 @@ type machineFile struct {
 
 // LoadMachine reads an identity written by SaveMachine.
 func LoadMachine(path string) (*Identity, error) {
+	return load(path, machineProtection, unprotect)
+}
+
+func SaveMachine(path string, id *Identity) error {
+	return save(path, id, machineProtection, protect)
+}
+
+// LoadUser reads an identity written by SaveUser, which only the Windows user
+// who wrote it can open.
+func LoadUser(path string) (*Identity, error) {
+	return load(path, userProtection, unprotectUser)
+}
+
+// SaveUser keeps an identity for the current Windows user only: other users of
+// the computer can neither open the file nor write one this user would accept.
+func SaveUser(path string, id *Identity) error {
+	return save(path, id, userProtection, protectUser)
+}
+
+func load(path, protection string, open func([]byte) ([]byte, error)) (*Identity, error) {
 	var f machineFile
 	if err := config.ReadJSON(path, &f); err != nil {
 		return nil, err
 	}
-	if f.Protection != machineProtection {
-		return nil, fmt.Errorf("anahtar koruması %q bu bilgisayarda desteklenmiyor", f.Protection)
+	if f.Protection != protection {
+		return nil, fmt.Errorf("anahtar koruması %q burada kullanılamaz", f.Protection)
 	}
-	seed, err := unprotect(f.Key)
+	seed, err := open(f.Key)
 	if err != nil {
 		return nil, fmt.Errorf("anahtar açılamadı: %w", err)
 	}
 	return fromSeed(f.Certificate, seed)
 }
 
-func SaveMachine(path string, id *Identity) error {
-	key, err := protect(id.seed())
+func save(path string, id *Identity, protection string, seal func([]byte) ([]byte, error)) error {
+	key, err := seal(id.seed())
 	if err != nil {
 		return err
 	}
-	return config.WriteJSON(path, machineFile{id.cert.Certificate[0], key, machineProtection})
+	return config.WriteJSON(path, machineFile{id.cert.Certificate[0], key, protection})
 }
 
 // LoadOrCreateMachine creates an identity only if none exists. A damaged file

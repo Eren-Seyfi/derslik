@@ -7,6 +7,7 @@ import (
 	"encoding/xml"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"slices"
 	"strings"
 	"unicode/utf16"
@@ -171,4 +172,20 @@ func firewallRules(exe string, udp, session, pairing int) [][]string {
 // those would win over ours.
 func firewallCleanup(exe string) []string {
 	return []string{"advfirewall", "firewall", "delete", "rule", "name=all", "program=" + exe}
+}
+
+// removals is what Uninstall deletes from the data folder. A teacher's files
+// stay when keepTeacher is set, as they cannot be made again without a backup;
+// the copies that open them without the password do not.
+func removals(data string, keepTeacher bool) ([]string, error) {
+	if !keepTeacher {
+		return []string{data}, nil
+	}
+	teacher := filepath.Join(data, string(config.RoleTeacher))
+	remembered, err := filepath.Glob(filepath.Join(teacher, config.RememberedPattern))
+	if err != nil {
+		return nil, err
+	}
+	return append([]string{filepath.Join(data, "role.json"), filepath.Join(data, string(config.RoleStudent)),
+		filepath.Join(teacher, "remembered.json")}, remembered...), nil
 }

@@ -7,29 +7,43 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-const machineProtection = "dpapi-machine"
+const (
+	machineProtection = "dpapi-machine"
+	userProtection    = "dpapi-user"
+)
 
 const dpapiFlags = windows.CRYPTPROTECT_LOCAL_MACHINE | windows.CRYPTPROTECT_UI_FORBIDDEN
 
-func protect(b []byte) ([]byte, error) {
+// Without CRYPTPROTECT_LOCAL_MACHINE only the same Windows user can unprotect.
+const userFlags = windows.CRYPTPROTECT_UI_FORBIDDEN
+
+func protect(b []byte) ([]byte, error) { return protectWith(b, dpapiFlags) }
+
+func unprotect(b []byte) ([]byte, error) { return unprotectWith(b, dpapiFlags) }
+
+func protectUser(b []byte) ([]byte, error) { return protectWith(b, userFlags) }
+
+func unprotectUser(b []byte) ([]byte, error) { return unprotectWith(b, userFlags) }
+
+func protectWith(b []byte, flags uint32) ([]byte, error) {
 	in, err := blob(b)
 	if err != nil {
 		return nil, err
 	}
 	var out windows.DataBlob
-	if err := windows.CryptProtectData(in, nil, nil, 0, nil, dpapiFlags, &out); err != nil {
+	if err := windows.CryptProtectData(in, nil, nil, 0, nil, flags, &out); err != nil {
 		return nil, err
 	}
 	return take(out), nil
 }
 
-func unprotect(b []byte) ([]byte, error) {
+func unprotectWith(b []byte, flags uint32) ([]byte, error) {
 	in, err := blob(b)
 	if err != nil {
 		return nil, err
 	}
 	var out windows.DataBlob
-	if err := windows.CryptUnprotectData(in, nil, nil, 0, nil, dpapiFlags, &out); err != nil {
+	if err := windows.CryptUnprotectData(in, nil, nil, 0, nil, flags, &out); err != nil {
 		return nil, err
 	}
 	return take(out), nil

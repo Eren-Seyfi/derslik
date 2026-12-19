@@ -89,7 +89,7 @@
       <input id="repeat" type="password" bind:value={repeat} readonly={busy} autocomplete="new-password" />
     {/if}
 
-    <p class="note">Bu bilgisayar parolayı hatırlar, program bir sonraki açılışta sormaz. Yeniden sorulmasını isterseniz programdaki “Oturumu kapat”a basın.</p>
+    <p class="note">Parola bu Windows hesabı için hatırlanır, program bir sonraki açılışta sormaz. Yeniden sorulmasını isterseniz programdaki “Oturumu kapat”a basın.</p>
     <p class="error" role="alert">{problem || room.error}</p>
     <button class="primary" disabled={!ready || busy}>
       {#if busy}Açılıyor…{:else if restoring}Geri yükle{:else if first}Parolayı belirle{:else}Sınıfı aç{/if}

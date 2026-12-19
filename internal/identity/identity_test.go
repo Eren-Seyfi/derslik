@@ -153,6 +153,30 @@ func TestMachineIdentityPersists(t *testing.T) {
 	}
 }
 
+// A user's copy opens only as one; a file protected for the whole computer is
+// not taken for it, nor the other way round.
+func TestUserIdentity(t *testing.T) {
+	dir := t.TempDir()
+	id := newID(t)
+	user, machine := filepath.Join(dir, "user.json"), filepath.Join(dir, "machine.json")
+	if err := SaveUser(user, id); err != nil {
+		t.Fatal(err)
+	}
+	if err := SaveMachine(machine, id); err != nil {
+		t.Fatal(err)
+	}
+	got, err := LoadUser(user)
+	if err != nil || got.Fingerprint() != id.Fingerprint() {
+		t.Fatalf("user copy: %v", err)
+	}
+	if _, err := LoadUser(machine); err == nil {
+		t.Fatal("machine file opened as a user's")
+	}
+	if _, err := LoadMachine(user); err == nil {
+		t.Fatal("user file opened as the machine's")
+	}
+}
+
 func TestVault(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "identity.json")
 	id := newID(t)

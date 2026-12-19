@@ -21,7 +21,7 @@ const (
 func (r Role) Valid() bool { return r == RoleStudent || r == RoleTeacher }
 
 // Version is the application version shown to the other side.
-var Version = "0.9.1"
+var Version = "0.9.2"
 
 // PortableRole is set at build time, with -ldflags "-X derslik/internal/config.PortableRole=student",
 // for a copy that runs without setup. Its role cannot be changed.
@@ -32,6 +32,14 @@ var PortableRole string
 // .env. It only adds a way to close the student program; paths and security
 // stay as in the released program.
 var BuildMode = "production"
+
+// RememberedPattern matches the files that keep the teacher identity for one
+// Windows user each, so that the password is not asked again. Setup removes
+// them when it keeps the teacher's other files.
+const RememberedPattern = "remembered-*.json"
+
+// RememberedFile names the file of the user with this id (a SID on Windows).
+func RememberedFile(user string) string { return "remembered-" + user + ".json" }
 
 // Development says whether the program may be closed from its tray menu: in a
 // development build, and in the Linux developer program.

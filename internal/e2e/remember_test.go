@@ -2,9 +2,11 @@ package e2e
 
 import (
 	"os"
+	"os/user"
 	"path/filepath"
 	"testing"
 
+	"derslik/internal/config"
 	"derslik/internal/identity"
 	"derslik/internal/teacher"
 )
@@ -14,6 +16,12 @@ func TestRememberPassword(t *testing.T) {
 	l := newLab(t)
 	first := l.teacher()
 	l.svc.Close()
+	me, err := user.Current()
+	l.ok(err)
+	remembered := filepath.Join(l.dir, config.RememberedFile(me.Uid))
+	if _, err := identity.LoadUser(remembered); err != nil {
+		t.Fatalf("not kept for this user: %v", err)
+	}
 
 	// The next start opens without the password, as the same teacher.
 	l.open()
@@ -23,8 +31,14 @@ func TestRememberPassword(t *testing.T) {
 	}
 	l.ok(l.svc.StartLesson())
 
-	// Lock ends the lesson, closes the ports and forgets the password.
+	// Lock ends the lesson, closes the ports and forgets the password, also for
+	// other Windows users.
+	someone := filepath.Join(l.dir, config.RememberedFile("S-1-5-21-1-2-3-1002"))
+	l.ok(os.WriteFile(someone, []byte("{}"), 0o600))
 	l.ok(l.svc.Lock())
+	if _, err := os.Stat(someone); !os.IsNotExist(err) {
+		t.Fatalf("another user's copy kept: %v", err)
+	}
 	if st := l.svc.State(); st.Phase != teacher.PhaseLocked || st.Lesson {
 		t.Fatalf("after Lock: %+v", st)
 	}
@@ -51,8 +65,7 @@ func TestRememberPassword(t *testing.T) {
 	// A remembered key of another teacher is not used, and is dropped.
 	other, err := identity.Generate()
 	l.ok(err)
-	remembered := filepath.Join(l.dir, "remembered.json")
-	l.ok(identity.SaveMachine(remembered, other))
+	l.ok(identity.SaveUser(remembered, other))
 	l.open()
 	l.ok(l.svc.Resume())
 	if st := l.svc.State(); st.Phase != teacher.PhaseLocked {
@@ -71,4 +84,34 @@ func TestRememberPassword(t *testing.T) {
 	if _, err := os.Stat(remembered); !os.IsNotExist(err) {
 		t.Fatalf("damaged file kept: %v", err)
 	}
+
+	// The copy of 0.9.1, which every user could open, is neither used nor kept;
+	// neither is a file protected for the whole computer.
+	l.ok(l.svc.Unlock(password))
+	l.svc.Close()
+	machine := filepath.Join(l.dir, "remembered.json")
+	l.ok(copyIdentity(l, machine, remembered))
+	l.open()
+	l.ok(l.svc.Resume())
+	if st := l.svc.State(); st.Phase != teacher.PhaseLocked {
+		t.Fatalf("used a copy protected for the whole computer: %s", st.Phase)
+	}
+	for _, p := range []string{machine, remembered} {
+		if _, err := os.Stat(p); !os.IsNotExist(err) {
+			t.Fatalf("%s kept: %v", p, err)
+		}
+	}
+}
+
+// copyIdentity writes the teacher identity, opened with the password, as 0.9.1
+// did, and the same machine-protected file under this user's name.
+func copyIdentity(l *lab, legacy, mine string) error {
+	id, err := identity.OpenVault(filepath.Join(l.dir, "identity.json"), password)
+	if err != nil {
+		return err
+	}
+	if err := identity.SaveMachine(legacy, id); err != nil {
+		return err
+	}
+	return identity.SaveMachine(mine, id)
 }

@@ -248,9 +248,9 @@ func (s *Setup) Uninstall(purge bool) error {
 	s.run("netsh.exe", firewallCleanup(s.exe())...)
 	s.removeShortcuts()
 
-	settings := []string{s.data}
-	if s.KeepsTeacher() && !purge {
-		settings = []string{s.roleFile(), filepath.Join(s.data, string(config.RoleStudent))}
+	settings, err := removals(s.data, s.KeepsTeacher() && !purge)
+	if err != nil {
+		return err
 	}
 	for _, path := range settings {
 		if err := os.RemoveAll(path); err != nil {

@@ -4,6 +4,8 @@ import (
 	"encoding/binary"
 	"encoding/xml"
 	"errors"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -109,6 +111,40 @@ func TestFirewallStaysLocal(t *testing.T) {
 	for _, r := range rules {
 		if !slices.Contains(r, "remoteip=localsubnet") || !slices.Contains(r, `program=C:\x\sinif.exe`) || !slices.Contains(r, "dir=in") {
 			t.Errorf("%q", r)
+		}
+	}
+}
+
+// Keeping the teacher keeps the vault and the device list, never the copies
+// that open the identity without the password.
+func TestRemovals(t *testing.T) {
+	data := t.TempDir()
+	teacher := filepath.Join(data, "teacher")
+	if err := os.MkdirAll(teacher, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"identity.json", "devices.json", config.RememberedFile("S-1-5-21-1-2-3-1001"),
+		config.RememberedFile("S-1-5-21-1-2-3-1002"), "remembered.json"} {
+		if err := config.WriteJSON(filepath.Join(teacher, name), struct{}{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	all, err := removals(data, false)
+	if err != nil || !slices.Equal(all, []string{data}) {
+		t.Fatalf("purge: %v %v", all, err)
+	}
+	kept, err := removals(data, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"remembered.json", config.RememberedFile("S-1-5-21-1-2-3-1001"), config.RememberedFile("S-1-5-21-1-2-3-1002")} {
+		if !slices.Contains(kept, filepath.Join(teacher, name)) {
+			t.Errorf("%s stays: %v", name, kept)
+		}
+	}
+	for _, p := range kept {
+		if p == data || p == teacher || strings.HasSuffix(p, "identity.json") || strings.HasSuffix(p, "devices.json") {
+			t.Errorf("removes %s", p)
 		}
 	}
 }

@@ -6,7 +6,7 @@
 
 <Dialog title="Oturum kapatılsın mı?" {onclose}>
   <p>
-    Program, öğretmen parolası girilene kadar kapanır; bu bilgisayar parolayı unutur.
+    Program, öğretmen parolası girilene kadar kapanır; bu bilgisayardaki bütün hesaplar için parola unutulur.
     {lesson ? "Ders biter, yayın, kontrol ve kilitler kalkar." : "Yayın, kontrol ve kilitler kalkar."}
     Yedekten geri yüklemek için de oturumu kapatın.
   </p>

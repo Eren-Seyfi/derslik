@@ -8,7 +8,7 @@ Bu belge, programı okul bilgisayarlarına kuran kişi içindir. Windows 10 veya
 
 1. Dosyaya çift tıklayın ve Windows izin isteyince **Evet** deyin. Windows "kişisel bilgisayarınızı korudu" derse **Ek bilgi**, sonra **Yine de çalıştır**a basın. Program imzalı olmadığı için bu uyarı çıkar.
 2. **Öğretmen bilgisayarı** veya **Öğrenci bilgisayarı**nı seçin.
-3. Öğretmen bilgisayarında program açılınca bir parola belirleyin. Bu parola unutulursa ve yedek yoksa bütün öğrenci bilgisayarlarının yeniden eşleştirilmesi gerekir. Bilgisayar parolayı hatırlar, program sonraki açılışlarda sormaz; o bilgisayarda öğretmen programını açan herkes sınıfı yönetebilir. Parolanın yeniden sorulması için programdaki **Oturumu kapat**a basın.
+3. Öğretmen bilgisayarında program açılınca bir parola belirleyin. Bu parola unutulursa ve yedek yoksa bütün öğrenci bilgisayarlarının yeniden eşleştirilmesi gerekir. Parolayı giren Windows hesabı için program sonraki açılışlarda parola sormaz; o hesapla öğretmen programını açan herkes sınıfı yönetebilir. Başka bir Windows hesabıyla açılınca parola bir kez sorulur. Parolanın yeniden sorulması için programdaki **Oturumu kapat**a basın.
 
 Öğrenci programı bundan sonra her oturum açıldığında kendiliğinden başlar. Kapatılırsa en geç bir dakika içinde yeniden açılır.
 

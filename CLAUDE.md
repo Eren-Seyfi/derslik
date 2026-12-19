@@ -2,7 +2,7 @@
 
 Okul laboratuvarı için yerel ağda çalışan sınıf yönetimi. Geliştirme Linux'ta, hedef Windows 10/11 amd64. Go + Wails v3.1.0 + Svelte 5. Arayüz metinleri Türkçe, kod adları İngilizce. Modül adı `derslik`, program `sinif.exe`.
 
-**Durum:** Beş aşama ve sonrasındaki değişiklikler (kodsuz eşleştirme, kırmızı imleç, kendiliğinden ayarlanan yayın kalitesi, klavye ve fare kilidi, dosya gönderme, beyaz tahta, hatırlanan öğretmen parolası, toplu bağlanma; sürüm 0.9.1) kodlandı. Aşama 4, 5, 0.6, 0.7, 0.8 ve 0.9 gerçek Windows'ta henüz denenmedi.
+**Durum:** Beş aşama ve sonrasındaki değişiklikler (kodsuz eşleştirme, kırmızı imleç, kendiliğinden ayarlanan yayın kalitesi, klavye ve fare kilidi, dosya gönderme, beyaz tahta, hatırlanan öğretmen parolası, toplu bağlanma; sürüm 0.9.2) kodlandı. Aşama 4, 5, 0.6, 0.7, 0.8 ve 0.9 gerçek Windows'ta henüz denenmedi.
 
 Ayrıntılar: `docs/superpowers/specs/2026-12-16-asama-1-design.md` (en üstteki "Yapılan hali" bölümü önceliklidir), `docs/superpowers/specs/2026-12-16-asama-3-notlar.md`, `docs/superpowers/specs/2026-12-16-asama-4-notlar.md`, `docs/superpowers/specs/2026-12-16-asama-5-notlar.md`, `docs/superpowers/specs/2026-12-19-0.6-notlar.md` (eşleştirme bunlardan sonra değişti, en günceli bu), `docs/superpowers/specs/2026-12-19-0.7-notlar.md` (kilit), `docs/superpowers/specs/2026-12-19-0.8-notlar.md` (dosya gönderme), `docs/superpowers/specs/2026-12-19-0.9-notlar.md` (beyaz tahta). Kullanıcı belgesi: `docs/kurulum.md`.
 
@@ -39,7 +39,7 @@ Windows derlemelerinin kipi `.env`'deki `BUILD_MODE`'dur (`production` varsayıl
 - Yayın penceresi uyarıyı örtebilir: pencereler saniyede bir yeniden sıralanır ve yayın sayfası uyarıyı kendisi de çizer. İkisi de kalmalı.
 - Beyaz tahta yayını ekranı yakalamaz, yalnızca `SetBoard` ile gelen PNG'yi gönderir; öğretmen penceresi gizlenmez. Tahta ve ekran yayını birbirinin yerini alır.
 - Yayın sürerken öğretmen penceresi yakalamadan gizlenir (`OnBroadcast`). Gizlendiği Windows'a sorulur (`Covered`); gizli değilse kare gönderilmez.
-- Parola o bilgisayarda bir kez girilmeden öğretmen hiçbir port açmaz. Sonra kimlik DPAPI makine kapsamıyla `remembered.json`'da tutulur (kullanıcının geçici isteği; tam sürümde parola geri gelecek). Hatırlanan kimlik kasadakiyle aynı değilse silinir. "Oturumu kapat" (`Service.Lock`) kapatır ve unutur.
+- Parola o Windows kullanıcısınca bir kez girilmeden öğretmen hiçbir port açmaz. Sonra kimlik yalnızca o kullanıcının açabileceği DPAPI kullanıcı kapsamıyla `remembered-<SID>.json`'da tutulur (kullanıcının geçici isteği; tam sürümde parola geri gelecek). Makine kapsamı kullanılmaz: başka hesap anahtarı okuyup sahte kayıt koyabilirdi. Hatırlanan kimlik kasadakiyle aynı değilse silinir. "Oturumu kapat" (`Service.Lock`) kapatır ve herkes için unutur. Kaldırma, öğretmen dosyalarını saklarken hatırlananları siler (`setup.removals`).
 - Yönetici yetkisiyle hiçbir pencere açılmaz: WebView2 kendi yetkisini düşürüyor ve yalnızca yöneticinin yazabildiği klasörü açamıyor. Eşleştirme penceresi normal öğrenci programındadır; yalnızca `--prepare` (kurulum) ve `--save-pairing` (UAC ile) yönetici yetkisiyle, penceresiz çalışır ve yalnızca öğrenci klasörüne yazar.
 - `--save-pairing` verisine güvenilmez: yetkili süreç öğretmenin adını ve parmak izini kendi penceresinde sorar.
 - Eşleştirme penceresi kapanınca onay geri alınır. Kapatmak veya reddetmek o bilgisayara yeniden sorulmayı 30 saniyeden 16 dakikaya kadar katlanarak geciktirir; pencereyi kullanıcının açması bunu sıfırlar.
@@ -68,7 +68,7 @@ Windows derlemelerinin kipi `.env`'deki `BUILD_MODE`'dur (`production` varsayıl
 ## Bilinen sınırlar
 
 - Öğrenci kendi bilgisayarının anahtarını okuyabilir. Bu anahtar yalnızca o bilgisayar adına öğretmene bağlanmaya yarar; başka bilgisayarı izleme veya kontrol yetkisi vermez.
-- Öğretmen bilgisayarındaki standart bir kullanıcı öğretmen dosyalarını silebilir veya bozabilir. Parola hatırlandığı için o bilgisayarda öğretmen programını açan herkes sınıfı yönetebilir; özel anahtarı da okuyabilir (DPAPI makine kapsamı). Oturum kapatılınca yalnızca parolayla açılır.
+- Öğretmen bilgisayarındaki standart bir kullanıcı öğretmen dosyalarını silebilir veya bozabilir. Parola hatırlandığı için parolayı bir kez girmiş Windows hesabıyla öğretmen programını açan herkes sınıfı yönetebilir ve o hesap özel anahtarı okuyabilir. Başka hesaplara parola sorulur. Oturum kapatılınca yalnızca parolayla açılır.
 - Öğrenci programı Görev Yöneticisi'nden kapatabilir; izleme de onunla biter. Zamanlanmış görev bir dakika içinde yeniden açar.
 - Aynı bilgisayarda iki Windows oturumu birden açıksa (Kullanıcı değiştir) ikinci oturum izlenmeyebilir.
 - Aynı yedek iki öğretmen bilgisayarında, aynı imaj iki öğrenci bilgisayarında kimliği çoğaltır; program bunu fark etmez.
