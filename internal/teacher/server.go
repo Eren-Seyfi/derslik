@@ -5,6 +5,7 @@ import (
 	"crypto/tls"
 	"errors"
 	"fmt"
+	"image"
 	"log/slog"
 	"net"
 	"net/http"
@@ -71,6 +72,9 @@ type ServerConfig struct {
 	PickFile func(save bool, name string) (string, error)
 	// PickSend asks for files, or for one folder, to send to the students.
 	PickSend func(folder bool) ([]string, error)
+	// FilesTimeout is how long a student may take to answer for the files
+	// it got. Zero means defaultFilesTimeout.
+	FilesTimeout time.Duration
 }
 
 // Server exists only while the teacher is logged in.
@@ -99,7 +103,8 @@ type Server struct {
 	broadcastID   uint32
 	lock          lockState
 	lockID        uint32
-	files         *transfer // the last sending of files, see files.go
+	board         *image.RGBA // newest picture of the whiteboard, see board.go
+	files         *transfer   // the last sending of files, see files.go
 	transferID    uint32
 }
 
@@ -338,9 +343,9 @@ func (s *Server) seen(fp identity.Fingerprint, hostname string, from netip.Addr)
 func (s *Server) unregister(sess *session) {
 	sess.cancel()
 	s.mu.Lock()
+	s.endFiles(sess) // also when a newer connection replaced it
 	if s.sessions[sess.fp] == sess {
 		s.endWatch(sess, "disconnected")
-		s.endFiles(sess)
 		delete(s.sessions, sess.fp)
 	}
 	s.mu.Unlock()

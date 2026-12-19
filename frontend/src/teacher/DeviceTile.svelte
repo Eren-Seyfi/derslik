@@ -24,6 +24,7 @@
     no_space: "diskte yer yok",
     write_failed: "kaydedilemedi",
     disconnected: "bağlantı koptu",
+    no_answer: "yanıt vermedi",
   };
 
   const lockFailed = $derived(device.lock === DeviceLock.DeviceLockFailed);

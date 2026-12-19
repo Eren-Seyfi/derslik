@@ -10,8 +10,9 @@
   import Scan from "./Scan.svelte";
   import SendFiles from "./SendFiles.svelte";
 
-  let { room, devices, lesson, lock, broadcasting, files }: {
+  let { room, devices, lesson, lock, broadcasting, files, onboard }: {
     room: Classroom;
+    onboard: () => void;
     devices: DeviceView[];
     lesson: boolean;
     lock: Lock;
@@ -136,6 +137,10 @@
   </header>
 
   <nav aria-label="Araçlar">
+    <button class="send" onclick={onboard}>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="1" /><path d="M12 16v4M8 20h8M7 12l3-3 2 2 4-4" /></svg>
+      Beyaz tahta
+    </button>
     <button class="send" onclick={() => (sending = true)} disabled={!files.active && online === 0}>
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3.5h8l4 4V20a.5.5 0 0 1-.5.5h-11A.5.5 0 0 1 6 20Z" /><path d="M12 17v-6.5M9.2 13.2 12 10.4l2.8 2.8" /></svg>
       {files.active ? `Dosya gönderiliyor (${files.sent + files.failed}/${files.sent + files.failed + files.sending})` : "Dosya gönder"}

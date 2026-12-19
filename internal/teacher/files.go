@@ -50,8 +50,15 @@ type FilesView struct {
 	Failed  int    `json:"failed"`
 }
 
-// progressEvery limits how often progress reaches the window.
-const progressEvery = 500 * time.Millisecond
+const (
+	// progressEvery limits how often progress reaches the window.
+	progressEvery = 500 * time.Millisecond
+	// defaultFilesTimeout covers a student writing what the network still
+	// held when the last piece went out.
+	defaultFilesTimeout = 2 * time.Minute
+	// FilesNoAnswer is the reason of a student that never said how it went.
+	FilesNoAnswer = "no_answer"
+)
 
 // entry is a file or folder of a sending.
 type entry struct {
@@ -201,11 +208,11 @@ type delivery struct {
 	sent   atomic.Int64
 	state  DeviceFiles
 	reason string
-	stop   chan struct{} // closed when the student gives up
+	stop   chan struct{} // closed when the student answers or is gone
 	once   sync.Once
 }
 
-func (d *delivery) giveUp() { d.once.Do(func() { close(d.stop) }) }
+func (d *delivery) finish() { d.once.Do(func() { close(d.stop) }) }
 
 // Choose lets the teacher pick files, or one folder, and tells what is in them.
 func (s *Server) Choose(folder bool) ([]Pick, error) {
@@ -302,20 +309,49 @@ func (s *Server) deliver(t *transfer, d *delivery) {
 	}
 	err := s.sendAll(ctx, t, d, stopped)
 	if err == nil {
-		return // the student answers with FilesResult
+		err = s.awaitAnswer(ctx, t, d)
 	}
-	if ctx.Err() == nil && t.ctx.Err() != nil {
+	if err == nil {
+		return
+	}
+	if ctx.Err() == nil && (t.ctx.Err() != nil || errors.Is(err, errNoAnswer)) {
 		d.sess.conn.Send(ctx, protocol.FilesCancel{TransferID: t.id})
 	}
 	s.mu.Lock()
 	if d.state == FilesSending {
 		d.state, d.reason = FilesFailed, err.Error()
-		if t.ctx.Err() != nil {
+		switch {
+		case errors.Is(err, errNoAnswer):
+			d.reason = FilesNoAnswer
+		case t.ctx.Err() != nil:
 			d.state, d.reason = FilesNone, ""
 		}
 	}
 	s.mu.Unlock()
 	s.cfg.OnChange()
+}
+
+var errNoAnswer = errors.New("öğrenci yanıt vermedi")
+
+// awaitAnswer waits for FilesResult, which ends the delivery itself. A
+// student that never answers must not hold up the next sending.
+func (s *Server) awaitAnswer(ctx context.Context, t *transfer, d *delivery) error {
+	wait := s.cfg.FilesTimeout
+	if wait <= 0 {
+		wait = defaultFilesTimeout
+	}
+	timer := time.NewTimer(wait)
+	defer timer.Stop()
+	select {
+	case <-d.stop:
+		return nil // answered, or ended by endFiles
+	case <-t.ctx.Done():
+		return errStopped
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-timer.C:
+		return errNoAnswer
+	}
 }
 
 var errStopped = errors.New("durduruldu")
@@ -388,20 +424,20 @@ func (s *Server) onFilesResult(sess *session, m protocol.FilesResult) {
 		d.state = FilesSent
 	} else {
 		d.state, d.reason = FilesFailed, m.Reason
-		d.giveUp()
 	}
+	d.finish()
 	s.mu.Unlock()
 	s.cfg.OnChange()
 }
 
-// endFiles marks the deliveries of a session that is gone.
+// endFiles marks the delivery of a session that is gone. Needs mu.
 func (s *Server) endFiles(sess *session) {
 	if s.files == nil {
 		return
 	}
 	if d := s.files.to[sess.fp]; d != nil && d.sess == sess && d.state == FilesSending {
 		d.state, d.reason = FilesFailed, "disconnected"
-		d.giveUp()
+		d.finish()
 	}
 }
 

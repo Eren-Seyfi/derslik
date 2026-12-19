@@ -217,6 +217,25 @@ func (s *Service) SetLock(mode Lock) error {
 	return srv.SetLock(mode)
 }
 
+// ShowBoard shows the whiteboard to the students instead of the screen.
+func (s *Service) ShowBoard() error {
+	srv, err := s.open()
+	if err != nil {
+		return err
+	}
+	srv.ShowBoard()
+	return nil
+}
+
+// SetBoard takes the newest picture of the whiteboard, as PNG.
+func (s *Service) SetBoard(png []byte) error {
+	srv, err := s.open()
+	if err != nil {
+		return err
+	}
+	return srv.SetBoard(png)
+}
+
 // ChooseFiles asks for files, or with folder for one folder, to send.
 func (s *Service) ChooseFiles(folder bool) ([]Pick, error) {
 	srv, err := s.open()

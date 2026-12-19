@@ -2,7 +2,15 @@
   import { Broadcast, Service, type DeviceView } from "../../bindings/derslik/internal/teacher";
   import type { Classroom } from "./classroom.svelte";
 
-  let { room, devices, broadcast }: { room: Classroom; devices: DeviceView[]; broadcast: Broadcast } = $props();
+  let { room, devices, broadcast, boardOpen, onboard }: {
+    room: Classroom;
+    devices: DeviceView[];
+    broadcast: Broadcast;
+    boardOpen: boolean;
+    onboard: () => void;
+  } = $props();
+
+  const board = $derived(broadcast === Broadcast.BroadcastBoard);
 
   const online = $derived(devices.filter((d) => d.status !== "offline" && d.status !== "update").length);
   const showing = $derived(devices.filter((d) => d.showing).length);
@@ -10,15 +18,23 @@
     broadcast === Broadcast.BroadcastFailed
       ? "Ekran görüntünüz şu anda alınamıyor. Bir Windows onay penceresi açıksa kapatın."
       : online === 0
-        ? "Bağlı bilgisayar yok. Bağlanan olunca ekranınız orada açılır."
-        : `Ekranınız bağlı ${online} bilgisayardan ${showing} tanesinde açık. Bu pencere yayında görünmez.`,
+        ? `Bağlı bilgisayar yok. Bağlanan olunca ${board ? "beyaz tahta" : "ekranınız"} orada açılır.`
+        : board
+          ? `Beyaz tahta bağlı ${online} bilgisayardan ${showing} tanesinde açık.`
+          : `Ekranınız bağlı ${online} bilgisayardan ${showing} tanesinde açık. Bu pencere yayında görünmez.`,
   );
 </script>
 
 <div class="on-air">
   <i aria-hidden="true"></i>
   <p role="status">{text}</p>
-  <button onclick={() => room.run(() => Service.StopBroadcast())}>Yayını bitir</button>
+  <!-- On the open board the toolbar has its own stop button. -->
+  {#if !board}
+    <button onclick={() => room.run(() => Service.StopBroadcast())}>Yayını bitir</button>
+  {:else if !boardOpen}
+    <button class="back" onclick={onboard}>Tahtaya dön</button>
+    <button onclick={() => room.run(() => Service.StopBroadcast())}>Paylaşımı bitir</button>
+  {/if}
 </div>
 
 <style>
@@ -33,4 +49,5 @@
   i { width: 0.8rem; height: 0.8rem; border-radius: 50%; background: var(--alarm); }
   p { flex: 1; min-width: 0; font-weight: 600; }
   button { border-color: var(--alarm); color: var(--alarm); font-weight: 650; }
+  button.back { border-color: var(--line); color: var(--board); }
 </style>

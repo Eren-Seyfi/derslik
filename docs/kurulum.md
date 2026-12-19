@@ -65,6 +65,14 @@ Gönderim sürerken kartlarda yüzde görünür. Kart "Dosya alınamadı" diyors
 
 Gönderim, ekran yayınıyla aynı ağı kullanır; büyük bir dosya giderken yayın kalitesi bir süre düşebilir.
 
+## Beyaz tahta
+
+Öğretmen programında **Beyaz tahta**ya basın. Üstteki çubukta kalem, fosforlu kalem, silgi ve resmi taşıma araçları, altı renk ve üç kalınlık vardır. **Resim ekle** ile bilgisayardan bir resim (PNG, JPEG, GIF, WebP, BMP) koyabilirsiniz; taşıma aracıyla resmi sürükleyin, köşesindeki kareyle büyütüp küçültün. Ctrl+Z geri alır, Ctrl+Y yineler; Page Up ve Page Down sayfa değiştirir. Alttaki düğmelerle sayfa ekleyip silebilir, sayfalar arasında gidip gelebilirsiniz.
+
+**Öğrencilere göster**e basınca tahta, bağlı bütün öğrencilerin ekranında ekran yayını gibi tam ekran açılır ve siz çizdikçe güncellenir. Öğrenciler tahtaya çizemez. Tahta paylaşılırken ekran yayını başlatılırsa tahta kapanır; tahta gösterilirse ekran yayını biter. **Sınıf** ile kartlara dönebilirsiniz, öğrenciler tahtayı görmeye devam eder; üstteki şeritte **Tahtaya dön** çıkar.
+
+Tahtadaki sayfalar yalnızca öğretmen programı açıkken durur; kaydedilmez, program kapanınca silinir.
+
 ## Sessiz kurulum
 
 Yönetici yetkisiyle çalıştırın. Hiçbir pencere açılmaz.

@@ -33,12 +33,14 @@ const (
 	BroadcastOff    Broadcast = "off"
 	BroadcastOn     Broadcast = "on"
 	BroadcastFailed Broadcast = "failed" // running, but the screen cannot be captured now
+	BroadcastBoard  Broadcast = "board"  // the whiteboard is shown instead of the screen
 )
 
 var errUncovered = errors.New("öğretmen penceresi yakalamadan gizlenemedi")
 
 type broadcast struct {
 	id     uint32
+	board  bool // pictures come from the whiteboard, not the screen
 	cancel context.CancelFunc
 	done   chan struct{}
 
@@ -48,8 +50,17 @@ type broadcast struct {
 }
 
 // StartBroadcast shows the teacher's screen on every connected student, and on
-// those who connect later. It needs no lesson.
+// those who connect later. It needs no lesson. A shown board gives way.
 func (s *Server) StartBroadcast() {
+	s.mu.Lock()
+	if s.broadcast != nil && s.broadcast.board {
+		s.stopBroadcast()
+	}
+	s.mu.Unlock()
+	s.startBroadcast(false)
+}
+
+func (s *Server) startBroadcast(board bool) {
 	s.mu.Lock()
 	defer s.cfg.OnChange()
 	defer s.mu.Unlock()
@@ -58,10 +69,10 @@ func (s *Server) StartBroadcast() {
 	}
 	s.broadcastID++
 	ctx, cancel := context.WithCancel(s.ctx)
-	b := &broadcast{id: s.broadcastID, cancel: cancel, done: make(chan struct{})}
+	b := &broadcast{id: s.broadcastID, board: board, cancel: cancel, done: make(chan struct{})}
 	before := s.lastBroadcast
 	s.broadcast, s.lastBroadcast = b, b
-	s.recordBroadcast(EventBroadcastStarted)
+	s.recordBroadcast(EventBroadcastStarted, b)
 	for _, sess := range s.sessions {
 		s.queue(sess, protocol.BroadcastStart{BroadcastID: b.id})
 	}
@@ -71,8 +82,10 @@ func (s *Server) StartBroadcast() {
 		if before != nil {
 			<-before.done // its OnBroadcast(false) must not follow our true
 		}
-		s.cfg.OnBroadcast(true)
-		defer s.cfg.OnBroadcast(false)
+		if !board { // the board shows no screen, the window need not hide
+			s.cfg.OnBroadcast(true)
+			defer s.cfg.OnBroadcast(false)
+		}
 		s.runBroadcast(ctx, b)
 	}()
 }
@@ -94,15 +107,19 @@ func (s *Server) stopBroadcast() {
 		s.queue(sess, protocol.BroadcastStop{BroadcastID: s.broadcast.id})
 		sess.showing = false
 	}
+	s.recordBroadcast(EventBroadcastStopped, s.broadcast)
 	s.broadcast = nil
-	s.recordBroadcast(EventBroadcastStopped)
 	s.relock()
 }
 
 // recordBroadcast does not stop the teacher from showing their own screen when
 // the log cannot be written: nobody is watched by it.
-func (s *Server) recordBroadcast(event string) {
-	if err := s.audit.write(event, Device{}, ""); err != nil {
+func (s *Server) recordBroadcast(event string, b *broadcast) {
+	reason := ""
+	if b.board {
+		reason = "board"
+	}
+	if err := s.audit.write(event, Device{}, reason); err != nil {
 		s.cfg.Log.Error("yayın kaydı yazılamadı", "hata", err)
 	}
 }
@@ -124,7 +141,7 @@ func (s *Server) runBroadcast(ctx context.Context, b *broadcast) {
 	defer tick.Stop()
 	for ctx.Err() == nil {
 		now := time.Now()
-		img, err := s.captureCovered()
+		img, err := s.picture(b)
 		switch {
 		case err != nil:
 		case !same(img, last):
@@ -307,6 +324,14 @@ func (s *Server) forget(b *broadcast) {
 	s.mu.Unlock()
 }
 
+// picture is what the students should see now.
+func (s *Server) picture(b *broadcast) (*image.RGBA, error) {
+	if b.board {
+		return s.boardPicture(), nil
+	}
+	return s.captureCovered()
+}
+
 // captureCovered never returns a picture that may show the teacher's window,
 // because the grid in it has other students' screens. It looks again after the
 // capture: the window may have been opened meanwhile.
@@ -395,6 +420,8 @@ func (s *Server) Broadcast() Broadcast {
 	switch {
 	case s.broadcast == nil:
 		return BroadcastOff
+	case s.broadcast.board:
+		return BroadcastBoard
 	case s.broadcast.failed:
 		return BroadcastFailed
 	}

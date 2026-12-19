@@ -3,27 +3,32 @@
   import { Broadcast } from "../../bindings/derslik/internal/teacher";
   import { Classroom } from "./classroom.svelte";
   import Enlarged from "./Enlarged.svelte";
+  import Board from "./Board.svelte";
   import Lab from "./Lab.svelte";
   import Login from "./Login.svelte";
   import OnAir from "./OnAir.svelte";
 
   const room = new Classroom();
   const enlarged = $derived(room.state?.devices.find((d) => d.id === room.state?.enlarged));
+  const online = $derived(room.state?.devices.filter((d) => d.status !== "offline" && d.status !== "update").length ?? 0);
+  let boardOpen = $state(false);
   onMount(() => room.connect());
 </script>
 
 {#if room.state?.phase === "open"}
   <div class="open">
     {#if room.state.broadcast !== Broadcast.BroadcastOff}
-      <OnAir {room} devices={room.state.devices} broadcast={room.state.broadcast} />
+      <OnAir {room} devices={room.state.devices} broadcast={room.state.broadcast} {boardOpen} onboard={() => (boardOpen = true)} />
     {/if}
     <main>
       {#if enlarged}
         {#key enlarged.id}
           <Enlarged {room} device={enlarged} control={room.state.control} />
         {/key}
+      {:else if boardOpen}
+        <Board sharing={room.state.broadcast === Broadcast.BroadcastBoard} {online} onclose={() => (boardOpen = false)} />
       {:else}
-        <Lab {room} devices={room.state.devices} lesson={room.state.lesson} lock={room.state.lock} files={room.state.files}
+        <Lab {room} onboard={() => (boardOpen = true)} devices={room.state.devices} lesson={room.state.lesson} lock={room.state.lock} files={room.state.files}
           broadcasting={room.state.broadcast !== Broadcast.BroadcastOff} />
       {/if}
     </main>

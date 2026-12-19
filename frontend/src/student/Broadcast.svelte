@@ -41,7 +41,7 @@
      shrink a little, and a shrunk picture is not sharp. -->
 <main>
   {#if notice}<div><Notice mode={notice} /></div>{/if}
-  <canvas bind:this={canvas} aria-label="Öğretmenin ekranı"></canvas>
+  <canvas bind:this={canvas} aria-label="Öğretmenin paylaştığı görüntü"></canvas>
 </main>
 
 <style>

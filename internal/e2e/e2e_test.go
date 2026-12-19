@@ -69,21 +69,25 @@ func eventually(t *testing.T, what string, ok func() bool) {
 
 type lab struct {
 	*testing.T
-	dir     string
-	svc     *teacher.Service
-	net     student.Network
-	session int
-	udp     int
-	pairing int
-	file    string // what PickFile returns
-	frames  atomic.Int64
-	hostile []netip.Addr
-	screen  *desk
-	onAir   atomic.Int64 // calls of OnBroadcast
+	dir          string
+	svc          *teacher.Service
+	net          student.Network
+	session      int
+	udp          int
+	pairing      int
+	file         string // what PickFile returns
+	frames       atomic.Int64
+	hostile      []netip.Addr
+	screen       *desk
+	filesTimeout time.Duration // zero: the program's own
+	onAir        atomic.Int64  // calls of OnBroadcast
 }
 
-func newLab(t *testing.T) *lab {
+func newLab(t *testing.T, set ...func(*lab)) *lab {
 	l := &lab{T: t, dir: t.TempDir(), session: freePort(t), udp: freePort(t), pairing: freePort(t), screen: &desk{}}
+	for _, f := range set {
+		f(l)
+	}
 	l.net = student.Network{Policy: policy, Seeker: discovery.Seeker{Port: uint16(l.udp), Policy: policy,
 		Targets: func() []netip.Addr { return []netip.Addr{netip.MustParseAddr("127.0.0.1")} }}}
 	l.open()
@@ -108,7 +112,7 @@ func (l *lab) open() {
 		OnChange: func() {}, OnFrame: func(string, uint32) { l.frames.Add(1) },
 		Screen: l.screen, OnBroadcast: func(on bool) { l.screen.covered.Store(on); l.onAir.Add(1) },
 		Covered:  func() bool { return l.screen.covered.Load() && !l.screen.exposed.Load() },
-		PickFile: func(bool, string) (string, error) { return l.file, nil }})
+		PickFile: func(bool, string) (string, error) { return l.file, nil }, FilesTimeout: l.filesTimeout})
 	l.ok(err)
 	l.Cleanup(l.svc.Close)
 }

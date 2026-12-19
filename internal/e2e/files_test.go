@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"sync"
 	"testing"
+	"time"
 
 	"derslik/internal/teacher"
 )
@@ -224,6 +225,34 @@ func TestSendFilesStopped(t *testing.T) {
 					t.Fatalf("device %+v", d)
 				}
 			}
+		})
+	}
+}
+
+// A student that takes everything but never answers must not keep the
+// teacher from sending again.
+func TestSendFilesNoAnswer(t *testing.T) {
+	for name, end := range map[string]func(*lab){
+		"teacher stops": func(l *lab) { l.ok(l.svc.CancelFiles()) },
+		"time runs out": func(l *lab) { l.files("PC-A", teacher.FilesFailed) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			l := newLab(t, func(l *lab) { l.filesTimeout = 500 * time.Millisecond })
+			p := l.pupil("PC-A")
+			l.pair(p)
+			l.run(p)
+			l.status("PC-A", teacher.StatusOnline)
+			paths, _ := lessonFiles(t, 1000) // all of it fits in the network buffers
+			hold := p.post.holdNext()
+			defer close(hold)
+			l.ok(l.svc.SendFiles(paths))
+			eventually(t, "student holds", p.post.has("receiving Ödev.txt ve 1 öğe daha"))
+			end(l)
+			eventually(t, "not sending", func() bool { return !l.svc.State().Files.Active })
+			if d := l.device("PC-A"); name == "time runs out" && d.FilesReason != "no_answer" {
+				t.Fatalf("device %+v", d)
+			}
+			l.ok(l.svc.SendFiles(paths[:1]))
 		})
 	}
 }

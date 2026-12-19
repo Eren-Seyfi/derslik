@@ -2,9 +2,9 @@
 
 Okul laboratuvarı için yerel ağda çalışan sınıf yönetimi. Geliştirme Linux'ta, hedef Windows 10/11 amd64. Go + Wails v3.1.0 + Svelte 5. Arayüz metinleri Türkçe, kod adları İngilizce. Modül adı `derslik`, program `sinif.exe`.
 
-**Durum:** Beş aşama ve sonrasındaki değişiklikler (kodsuz eşleştirme, kırmızı imleç, kendiliğinden ayarlanan yayın kalitesi, klavye ve fare kilidi, dosya gönderme; sürüm 0.8.0) kodlandı. Aşama 4, 5, 0.6, 0.7 ve 0.8 gerçek Windows'ta henüz denenmedi.
+**Durum:** Beş aşama ve sonrasındaki değişiklikler (kodsuz eşleştirme, kırmızı imleç, kendiliğinden ayarlanan yayın kalitesi, klavye ve fare kilidi, dosya gönderme, beyaz tahta; sürüm 0.9.0) kodlandı. Aşama 4, 5, 0.6, 0.7, 0.8 ve 0.9 gerçek Windows'ta henüz denenmedi.
 
-Ayrıntılar: `docs/superpowers/specs/2026-12-16-asama-1-design.md` (en üstteki "Yapılan hali" bölümü önceliklidir), `docs/superpowers/specs/2026-12-16-asama-3-notlar.md`, `docs/superpowers/specs/2026-12-16-asama-4-notlar.md`, `docs/superpowers/specs/2026-12-16-asama-5-notlar.md`, `docs/superpowers/specs/2026-12-19-0.6-notlar.md` (eşleştirme bunlardan sonra değişti, en günceli bu), `docs/superpowers/specs/2026-12-19-0.7-notlar.md` (kilit), `docs/superpowers/specs/2026-12-19-0.8-notlar.md` (dosya gönderme). Kullanıcı belgesi: `docs/kurulum.md`.
+Ayrıntılar: `docs/superpowers/specs/2026-12-16-asama-1-design.md` (en üstteki "Yapılan hali" bölümü önceliklidir), `docs/superpowers/specs/2026-12-16-asama-3-notlar.md`, `docs/superpowers/specs/2026-12-16-asama-4-notlar.md`, `docs/superpowers/specs/2026-12-16-asama-5-notlar.md`, `docs/superpowers/specs/2026-12-19-0.6-notlar.md` (eşleştirme bunlardan sonra değişti, en günceli bu), `docs/superpowers/specs/2026-12-19-0.7-notlar.md` (kilit), `docs/superpowers/specs/2026-12-19-0.8-notlar.md` (dosya gönderme), `docs/superpowers/specs/2026-12-19-0.9-notlar.md` (beyaz tahta). Kullanıcı belgesi: `docs/kurulum.md`.
 
 ## Komutlar
 
@@ -37,6 +37,7 @@ make check                test + windows + kurulum
 - Girdi arayüzden `InputQueue` ile, aynı anda tek çağrıyla gider; Wails çağrıları birbirini geçebilir.
 - Kareler oturumun context'iyle gönderilir. Yazma sırasında iptal edilen context WebSocket bağlantısını kapatır.
 - Yayın penceresi uyarıyı örtebilir: pencereler saniyede bir yeniden sıralanır ve yayın sayfası uyarıyı kendisi de çizer. İkisi de kalmalı.
+- Beyaz tahta yayını ekranı yakalamaz, yalnızca `SetBoard` ile gelen PNG'yi gönderir; öğretmen penceresi gizlenmez. Tahta ve ekran yayını birbirinin yerini alır.
 - Yayın sürerken öğretmen penceresi yakalamadan gizlenir (`OnBroadcast`). Gizlendiği Windows'a sorulur (`Covered`); gizli değilse kare gönderilmez.
 - Parola girilmeden öğretmen hiçbir port açmaz.
 - Yönetici yetkisiyle hiçbir pencere açılmaz: WebView2 kendi yetkisini düşürüyor ve yalnızca yöneticinin yazabildiği klasörü açamıyor. Eşleştirme penceresi normal öğrenci programındadır; yalnızca `--prepare` (kurulum) ve `--save-pairing` (UAC ile) yönetici yetkisiyle, penceresiz çalışır ve yalnızca öğrenci klasörüne yazar.
@@ -81,5 +82,6 @@ make check                test + windows + kurulum
 - Gelen dosyalar Windows Defender dışında denetlenmez ve "internetten geldi" işareti taşımaz; öğrenci gelen bir programı açarsa SmartScreen uyarmaz. Öğrenci gönderimi reddedemez.
 - Kilit Ctrl+Alt+Del'i ve yönetici yetkili pencerelere giden girdiyi tutamaz, yalnızca birincil ekranı kaplar. Öğrenci programı Görev Yöneticisi'nden kapatırsa kilit de biter.
 - Windows 10'un 2004 öncesi sürümlerinde öğretmen penceresi yayında siyah alan olarak görünür.
+- Beyaz tahtanın sayfaları kaydedilmez; öğretmen programı kapanınca gider.
 - Yayın öğrencinin klavyesini kilitlemez; öğrenci Alt+Tab ile başka programa geçebilir ama görüntü üstte kalır.
 - Taşınabilir sürümde öğrencinin dosyaları kendisine aittir: öğretmenini değiştirebilir, eşleşmeyi silebilir, kimliğini kopyalayabilir. Program kendiliğinden başlamaz.
