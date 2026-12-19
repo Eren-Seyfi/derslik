@@ -2,9 +2,9 @@
 
 Okul laboratuvarı için yerel ağda çalışan sınıf yönetimi. Geliştirme Linux'ta, hedef Windows 10/11 amd64. Go + Wails v3.1.0 + Svelte 5. Arayüz metinleri Türkçe, kod adları İngilizce. Modül adı `derslik`, program `sinif.exe`.
 
-**Durum:** Beş aşama ve sonrasındaki değişiklikler (kodsuz eşleştirme, kırmızı imleç, kendiliğinden ayarlanan yayın kalitesi; sürüm 0.6.1) kodlandı. Aşama 4, 5 ve 0.6.0 gerçek Windows'ta henüz denenmedi.
+**Durum:** Beş aşama ve sonrasındaki değişiklikler (kodsuz eşleştirme, kırmızı imleç, kendiliğinden ayarlanan yayın kalitesi, klavye ve fare kilidi; sürüm 0.7.0) kodlandı. Aşama 4, 5, 0.6 ve 0.7 gerçek Windows'ta henüz denenmedi.
 
-Ayrıntılar: `docs/superpowers/specs/2026-12-16-asama-1-design.md` (en üstteki "Yapılan hali" bölümü önceliklidir), `docs/superpowers/specs/2026-12-16-asama-3-notlar.md`, `docs/superpowers/specs/2026-12-16-asama-4-notlar.md`, `docs/superpowers/specs/2026-12-16-asama-5-notlar.md`, `docs/superpowers/specs/2026-12-19-0.6-notlar.md` (eşleştirme bunlardan sonra değişti, en günceli bu). Kullanıcı belgesi: `docs/kurulum.md`.
+Ayrıntılar: `docs/superpowers/specs/2026-12-16-asama-1-design.md` (en üstteki "Yapılan hali" bölümü önceliklidir), `docs/superpowers/specs/2026-12-16-asama-3-notlar.md`, `docs/superpowers/specs/2026-12-16-asama-4-notlar.md`, `docs/superpowers/specs/2026-12-16-asama-5-notlar.md`, `docs/superpowers/specs/2026-12-19-0.6-notlar.md` (eşleştirme bunlardan sonra değişti, en günceli bu), `docs/superpowers/specs/2026-12-19-0.7-notlar.md` (kilit). Kullanıcı belgesi: `docs/kurulum.md`.
 
 ## Komutlar
 
@@ -28,6 +28,7 @@ make check                test + windows + kurulum
 - `student` ve `teacher` birbirini import etmez. Ekran ve girdi yalnızca interface üzerinden kullanılır.
 - `InsecureSkipVerify` yalnızca `internal/identity/tls.go` içinde, `VerifyConnection` ile. Bir test bunu denetler.
 - Gösterge görünmüyorsa kare üretilmez ve gönderilmez. Gizli izleme, tuş kaydı, antivirüs atlatma, süreç gizleme eklenmez.
+- Kilit uyarısı çizildiğini bildirmeden girdi tutulmaz (`LockPage.Shown`). Tuş ve düğme bırakmaları kilitte de geçer; öğretmenin gönderdiği girdi yalnızca kontrol sürerken geçer. Kilit; açma, ders sonu, program kapanışı ve bağlantı kopmasıyla biter. Yayın sürerken ekran kilidi şerit olur.
 - Gösterge "kontrol ediliyor" demeden girdi uygulanmaz. Basılan her tuş, kontrol nasıl biterse bitsin bırakılır. Tuşlar hata mesajında bile loglanmaz.
 - Ekran görüntüsü diske yazılmaz. Audit logu yazılamazsa izleme ve kontrol başlamaz.
 - Girdi arayüzden `InputQueue` ile, aynı anda tek çağrıyla gider; Wails çağrıları birbirini geçebilir.
@@ -74,6 +75,7 @@ make check                test + windows + kurulum
 - Öğretmen, taramada listelenen satırın gerçekten o öğrenci bilgisayarı olduğunu doğrulayamaz. Aynı ağdaki biri başka bir bilgisayarın adıyla görünebilir ve "Bağlan"a basılırsa listeye kendi bilgisayarını ekletebilir. Bunu yapan, yayını görebilir ve izlenen ekran olarak kendi ekranını gösterebilir; başka bir öğrenci bilgisayarına erişemez. TLS, öğretmenin tıkladığı satırdaki parmak izine bağlıdır; IP ile eklemede kaynak adres de denetlenir.
 - Aynı ağda çok sayıda sahte yanıt üreten biri öğretmenin bulunmasını geciktirebilir. Yedek yol, eşleştirme penceresinde IP girmektir.
 - UAC ve kilit ekranı izlenemez; yönetici yetkili pencereler kontrol edilemez.
+- Kilit Ctrl+Alt+Del'i ve yönetici yetkili pencerelere giden girdiyi tutamaz, yalnızca birincil ekranı kaplar. Öğrenci programı Görev Yöneticisi'nden kapatırsa kilit de biter.
 - Windows 10'un 2004 öncesi sürümlerinde öğretmen penceresi yayında siyah alan olarak görünür.
 - Yayın öğrencinin klavyesini kilitlemez; öğrenci Alt+Tab ile başka programa geçebilir ama görüntü üstte kalır.
 - Taşınabilir sürümde öğrencinin dosyaları kendisine aittir: öğretmenini değiştirebilir, eşleşmeyi silebilir, kimliğini kopyalayabilir. Program kendiliğinden başlamaz.

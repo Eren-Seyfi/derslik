@@ -55,6 +55,7 @@ type Agent struct {
 	Projector Projector
 	Keyboard  *input.Keyboard
 	Pointer   Pointer
+	Locker    Locker
 	Log       *slog.Logger
 	OnStatus  func(Status)
 
@@ -72,12 +73,13 @@ type Agent struct {
 }
 
 // NewAgent fills in the production settings.
-func NewAgent(store Store, hostname string, c capture.Capturer, inj input.Injector, ptr Pointer, ind Indicator, pro Projector, log *slog.Logger) *Agent {
+func NewAgent(store Store, hostname string, c capture.Capturer, inj input.Injector, ptr Pointer, ind Indicator, pro Projector, lk Locker, log *slog.Logger) *Agent {
 	policy := netguard.Default()
 	return &Agent{
 		Store: store, Hostname: hostname, Policy: policy, Capturer: c, Indicator: ind, Projector: pro, Log: log,
 		Keyboard:       input.NewKeyboard(inj),
 		Pointer:        ptr,
+		Locker:         lk,
 		Seeker:         discovery.Seeker{Port: netguard.UDPPort, Policy: policy},
 		OnStatus:       func(Status) {},
 		RecheckPairing: 2 * time.Second,
@@ -263,10 +265,12 @@ func (a *Agent) session(ctx context.Context, c *transport.Conn) error {
 	// next watch may show it again.
 	var now *running
 	var cast *broadcast
+	held := &lock{locker: a.Locker, conn: c, log: a.Log}
 	defer func() {
 		cancel() // a hanging send must not keep keys pressed or a window up
 		now.stop()
 		cast.stop()
+		held.stop()
 	}()
 	for {
 		m, f, err := c.Recv(ctx)
@@ -314,6 +318,10 @@ func (a *Agent) session(ctx context.Context, c *transport.Conn) error {
 			if cast != nil && m.BroadcastID == cast.id {
 				cast.alive()
 			}
+		case protocol.Lock:
+			held.start(ctx, m)
+		case protocol.Unlock:
+			held.end(m.LockID)
 		case protocol.BroadcastStop:
 			if cast != nil && m.BroadcastID == cast.id {
 				cast.stop()
@@ -344,6 +352,7 @@ func (a *Agent) startWatch(session context.Context, c frameConn, m protocol.Watc
 	r := &running{id: m.WatchID, view: newView(m), cancel: cancel, done: make(chan struct{})}
 	r.control = &control{ctx: ctx, session: session, conn: c, indicator: a.Indicator, keyboard: a.Keyboard, pointer: a.Pointer, log: a.Log, timeout: a.InputTimeout,
 		onChange: func(active bool) {
+			a.Locker.AllowTeacher(active)
 			if active {
 				a.OnStatus(StatusControlled)
 			} else {

@@ -82,8 +82,10 @@ type Server struct {
 	cancel context.CancelFunc
 	udp    *net.UDPConn
 	ln     net.Listener
+	served sync.WaitGroup // connections still running; Close waits for them
 
 	mu       sync.Mutex
+	closed   bool
 	sessions map[identity.Fingerprint]*session
 	outdated map[identity.Fingerprint]bool
 	lesson   time.Time            // zero while no lesson runs
@@ -93,6 +95,8 @@ type Server struct {
 	broadcast     *broadcast // nil while the teacher's screen is not shown
 	lastBroadcast *broadcast // may still be winding down
 	broadcastID   uint32
+	lock          lockState
+	lockID        uint32
 }
 
 // session is one connected student. Fields below mu belong to Server.mu.
@@ -117,9 +121,12 @@ type session struct {
 	pictures *stream.Latest[[]byte] // of the broadcast
 	showing  bool                   // the broadcast is on this screen
 	sharp    bool                   // has the best picture of a still screen
-	rate     float64                // measured bytes per second, zero if unknown
-	offered  int                    // pictures since the last look
-	missed   int                    // of these, replaced before they were sent
+
+	lock       uint32 // id of the lock this student confirmed
+	lockFailed bool
+	rate       float64 // measured bytes per second, zero if unknown
+	offered    int     // pictures since the last look
+	missed     int     // of these, replaced before they were sent
 }
 
 // Start opens the ports. Without an unlocked identity there is no Server, and
@@ -146,7 +153,7 @@ func Start(cfg ServerConfig, id *identity.Identity, store *Store) (*Server, erro
 	s.ctx, s.cancel = context.WithCancel(context.Background())
 	go discovery.Responder{Conn: s.udp, Policy: cfg.Policy, Answer: s.answer}.Run()
 	go func() {
-		if err := transport.Serve(s.ln, tlsCfg, cfg.Policy, protocol.FromStudent, s.serve); err != nil {
+		if err := transport.Serve(s.ln, tlsCfg, cfg.Policy, protocol.FromStudent, s.track); err != nil {
 			cfg.Log.Error("oturum portu kapandı", "hata", err)
 		}
 	}()
@@ -171,9 +178,29 @@ func (s *Server) Close() {
 	s.StopLesson()
 	s.StopBroadcast()
 	s.CloseAdding()
+	s.mu.Lock()
+	s.closed = true
+	s.mu.Unlock()
 	s.cancel()
 	s.ln.Close()
 	s.udp.Close()
+	s.served.Wait() // a connection still ending writes devices.json
+}
+
+// track runs serve so that Close can wait for it.
+func (s *Server) track(ctx context.Context, c *transport.Conn, cs *tls.ConnectionState, from netip.Addr) {
+	s.mu.Lock()
+	if s.closed {
+		s.mu.Unlock()
+		return
+	}
+	s.served.Add(1)
+	s.mu.Unlock()
+	defer s.served.Done()
+	ctx, cancel := context.WithCancel(ctx)
+	defer context.AfterFunc(s.ctx, cancel)()
+	defer cancel()
+	s.serve(ctx, c, cs, from)
 }
 
 func (s *Server) answer(q discovery.Query, from netip.Addr) (discovery.Reply, bool) {
@@ -245,6 +272,8 @@ func (s *Server) serve(ctx context.Context, c *transport.Conn, cs *tls.Connectio
 			s.onControlStopped(sess, m)
 		case protocol.BroadcastShowing:
 			s.onShowing(sess, m)
+		case protocol.Locked:
+			s.onLocked(sess, m)
 		default:
 			return
 		}
@@ -272,6 +301,9 @@ func (s *Server) register(ctx context.Context, peer identity.VerifiedPeer, c *tr
 	}
 	s.sessions[sess.fp] = sess
 	s.queue(sess, protocol.Welcome{Protocol: protocol.Version})
+	if s.lock.mode != LockOff {
+		s.sendLock(sess)
+	}
 	if !s.lesson.IsZero() {
 		s.askWatch(sess)
 	}
@@ -453,6 +485,7 @@ func (s *Server) StopLesson() {
 	}
 	s.lesson = time.Time{}
 	s.stopBroadcast()
+	s.unlock()
 	s.setEnlarged(identity.Fingerprint{})
 	for _, sess := range s.sessions {
 		if sess.asked {
@@ -490,16 +523,17 @@ func (s *Server) Remove(fp identity.Fingerprint) error {
 
 // DeviceView is one tile of the grid.
 type DeviceView struct {
-	ID       string `json:"id"`
-	Name     string `json:"name"`
-	Hostname string `json:"hostname"` // the user logged in there
-	Address  string `json:"address"`  // empty before the first connection
-	Print    string `json:"print"`    // fingerprint for people to compare
-	PairedAt int64  `json:"pairedAt"` // Unix milliseconds
-	SeenAt   int64  `json:"seenAt"`   // Unix milliseconds, zero if never
-	Status   Status `json:"status"`
-	Seq      uint32 `json:"seq"`     // zero while there is no picture
-	Showing  bool   `json:"showing"` // the broadcast is on this screen
+	ID       string     `json:"id"`
+	Name     string     `json:"name"`
+	Hostname string     `json:"hostname"` // the user logged in there
+	Address  string     `json:"address"`  // empty before the first connection
+	Print    string     `json:"print"`    // fingerprint for people to compare
+	PairedAt int64      `json:"pairedAt"` // Unix milliseconds
+	SeenAt   int64      `json:"seenAt"`   // Unix milliseconds, zero if never
+	Status   Status     `json:"status"`
+	Lock     DeviceLock `json:"lock"`
+	Seq      uint32     `json:"seq"`     // zero while there is no picture
+	Showing  bool       `json:"showing"` // the broadcast is on this screen
 }
 
 // Devices returns the grid in its saved order.
@@ -521,6 +555,7 @@ func (s *Server) Devices() []DeviceView {
 		}
 		if sess := s.sessions[d.Fingerprint]; sess != nil {
 			v.Showing = sess.showing
+			v.Lock = s.deviceLock(sess)
 			switch {
 			case sess.watching:
 				v.Status = StatusWatching

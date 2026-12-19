@@ -44,6 +44,11 @@ type PairState struct {
 	Failed      bool   `json:"failed"`
 	Address     string `json:"address"`
 	CurrentName string `json:"currentName"` // teacher paired before
+	// SameTeacher: the request comes from the teacher this computer has.
+	SameTeacher bool `json:"sameTeacher"`
+	// ChangeNeedsAdmin: replacing the current teacher asks Windows for an
+	// administrator. Not in the portable version.
+	ChangeNeedsAdmin bool `json:"changeNeedsAdmin"`
 	PairedName  string `json:"pairedName"`  // teacher paired just now
 }
 
@@ -77,6 +82,8 @@ type PairMode struct {
 	Prepare func() error
 	// OnPaired runs after a teacher was stored or confirmed.
 	OnPaired func()
+	// Portable stores any teacher without an administrator.
+	Portable bool
 
 	store    Store
 	hostname string
@@ -93,6 +100,7 @@ type PairMode struct {
 	address  netip.Addr
 	current  string
 	paired   string
+	teacher  identity.Fingerprint // of current, or of paired once it is set
 	failedAt time.Time
 	next     context.CancelFunc // starts the next round early
 
@@ -112,7 +120,7 @@ func NewPairMode(store Store, hostname string, net Network, log *slog.Logger, sa
 	if rec, err := store.Pairing(); err != nil {
 		log.Warn("eski eşleşme okunamadı", "hata", err)
 	} else if rec != nil {
-		p.current, p.address = rec.TeacherName, rec.Address
+		p.current, p.address, p.teacher = rec.TeacherName, rec.Address, rec.Teacher
 	}
 	return p
 }
@@ -288,7 +296,7 @@ func (p *PairMode) link(ctx context.Context, cancel func(), id *identity.Identit
 			p.failedAt = time.Now()
 		}
 	} else {
-		p.paired = r.name
+		p.paired, p.teacher = r.name, r.teacher
 		if !p.open { // closed while the administrator was asked
 			p.current, p.paired = r.name, ""
 		}
@@ -356,13 +364,14 @@ func (p *PairMode) State() PairState {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	now := time.Now()
-	s := PairState{Hostname: p.hostname, Problem: p.problem, NoIdentity: p.noID, CurrentName: p.current, PairedName: p.paired,
+	s := PairState{Hostname: p.hostname, Problem: p.problem, NoIdentity: p.noID, CurrentName: p.current, PairedName: p.paired, ChangeNeedsAdmin: !p.Portable,
 		Linking: p.revoke != nil, Failed: now.Sub(p.failedAt) < failedShown}
 	if p.address.IsValid() {
 		s.Address = p.address.String()
 	}
 	if p.waiting(now) {
 		s.RequestID, s.Request, s.RequestFrom, s.RequestPrint = p.request.id, p.request.name, p.request.addr.Addr().String(), p.request.teacher.Display()
+		s.SameTeacher = p.current != "" && p.request.teacher == p.teacher
 	}
 	return s
 }

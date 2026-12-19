@@ -16,9 +16,9 @@ import (
 
 var samples = map[Direction][]Message{
 	FromStudent: {Hello{Version, "1.0", "LAB1-PC04"}, WatchStarted{1}, WatchStopped{1, ReasonIndicator},
-		ControlStarted{1}, ControlStopped{1, ReasonTimeout}},
+		ControlStarted{1}, ControlStopped{1, ReasonTimeout}, Locked{3, true}},
 	FromTeacher: {Welcome{Version}, WatchStart{1, 320, 180, 1}, WatchStop{1},
-		WatchView{1, 1920, 1080, 15}, ControlStart{1}, ControlStop{1}, BroadcastAlive{1},
+		WatchView{1, 1920, 1080, 15}, ControlStart{1}, ControlStop{1}, BroadcastAlive{1}, Lock{2, true}, Unlock{2},
 		Input{1, []InputEvent{{Kind: InputMove, X: 0.5, Y: 1}, {Kind: InputKey, Key: 0xe048, Down: true}}}},
 	PairFromStudent: {PairHello{Version, "Öğrenci-3", strings.Repeat("A", RequestLen)}, PairDone{}},
 	PairFromTeacher: {PairAccept{"OGRETMEN"}},
@@ -52,6 +52,7 @@ func TestDecodeRejects(t *testing.T) {
 		"control chars": `{"type":"hello","body":{"protocol":1,"hostname":"a\nb"}}`,
 		"long name":     `{"type":"hello","body":{"protocol":1,"hostname":"` + strings.Repeat("a", 65) + `"}}`,
 		"bad reason":    `{"type":"watch_stopped","body":{"watchId":1,"reason":"x"}}`,
+		"no lock id":    `{"type":"locked","body":{"ok":true}}`,
 		"huge":          `{"type":"hello","body":{"x":"` + strings.Repeat("a", MaxText) + `"}}`,
 	} {
 		if _, err := Decode(FromStudent, []byte(in)); !errors.Is(err, ErrInvalid) {

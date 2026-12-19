@@ -23,7 +23,7 @@
           <Enlarged {room} device={enlarged} control={room.state.control} />
         {/key}
       {:else}
-        <Lab {room} devices={room.state.devices} lesson={room.state.lesson}
+        <Lab {room} devices={room.state.devices} lesson={room.state.lesson} lock={room.state.lock}
           broadcasting={room.state.broadcast !== Broadcast.BroadcastOff} />
       {/if}
     </main>

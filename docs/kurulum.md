@@ -36,13 +36,24 @@ Her öğrenci bilgisayarı bir kez eşleştirilir. İki bilgisayar aynı ağda o
 
 Listede çıkmayan bir bilgisayar için **Cihaz ekle**ye basın, öğrenci bilgisayarının IP adresini yazın ve **Bağlantı isteği gönder**e basın. Soru yine öğrenci bilgisayarında çıkar. IP adresini öğrenci bilgisayarında `ipconfig` komutu gösterir.
 
-Öğrenci bilgisayarı zaten başka bir öğretmene bağlıysa, onaydan sonra Windows yönetici izni ister ve öğretmenin adıyla parmak izini ayrıca sorar. Parmak izini öğretmen bilgisayarındaki **Ağı tara** penceresinin altında yazanla karşılaştırın.
+Öğrenci bilgisayarı zaten aynı öğretmene bağlıysa soru bunu söyler; onaylamak bilgisayarı öğretmenin listesine yeniden ekler. Başka bir öğretmene bağlıysa, onaydan sonra Windows yönetici izni ister ve öğretmenin adıyla parmak izini ayrıca sorar. Parmak izini öğretmen bilgisayarındaki **Ağı tara** penceresinin altında yazanla karşılaştırın.
 
 **Reddet**e basılırsa veya soru yanıtsız kalırsa o bilgisayara bir süre yeniden sorulamaz. Öğrenci bilgisayarında Başlat menüsünden **Öğretmenle eşleştir**i açmak bu bekleme süresini kaldırır. Öğretmen bilgisayarı listede hiç çıkmıyorsa aynı pencerede **Öğretmen bulunamıyorsa**ya basıp öğretmen bilgisayarının IP adresini yazın.
 
 Listede ve kartta öğrenci bilgisayarında oturum açmış kullanıcının adı görünür (Ayarlar > Hesaplar > Bilgileriniz'deki ad). Kartın altındaki kalem düğmesiyle karta başka bir ad verebilir, IP adresini, son görülme zamanını ve parmak izini görebilir, cihazı silebilirsiniz. "Çevrimdışı", bilgisayarın kapalı olduğunu ya da öğrenci programının açık olmadığını gösterir.
 
 Öğretmen ve öğrenci bilgisayarları aynı sürümde olmalıdır. Sürümü farklı bilgisayarlar listede "sürümü farklı" diye görünür ve bağlanamaz.
+
+## Klavye ve fare kilidi
+
+Öğretmen programının üstünde iki düğme vardır:
+
+- **Ekranları kilitle**: öğrencilerin ekranını "Lütfen öğretmeni dinleyin" yazısı kaplar, klavye ve fare çalışmaz.
+- **Klavye ve fareyi kilitle**: öğrenciler ekranlarını görmeye devam eder, klavye ve fare çalışmaz. Altta bunu söyleyen bir şerit çıkar.
+
+**Kilidi aç** ikisini de kaldırır. Dersi bitirmek, öğretmen programını kapatmak veya bağlantının kopması da kilidi kaldırır. Ekranınızı yayınlarken ekran kilidi yayını örtmez, yalnızca klavye ve fareyi tutar. Bir öğrenciyi kontrol ederken siz o bilgisayarı kullanabilirsiniz, öğrenci kullanamaz.
+
+Kilit yalnızca birincil ekranı kaplar. Ctrl+Alt+Del her zaman çalışır. Kilitlenemeyen bilgisayarın kartında "Kilitlenemedi" yazar.
 
 ## Sessiz kurulum
 

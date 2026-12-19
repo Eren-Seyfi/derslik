@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import { Service, type DeviceView } from "../../bindings/derslik/internal/teacher";
+  import { Lock, Service, type DeviceView } from "../../bindings/derslik/internal/teacher";
   import AddByAddress from "./AddByAddress.svelte";
   import Backup from "./Backup.svelte";
   import type { Classroom } from "./classroom.svelte";
@@ -9,12 +9,20 @@
   import RemoveDevice from "./RemoveDevice.svelte";
   import Scan from "./Scan.svelte";
 
-  let { room, devices, lesson, broadcasting }: {
+  let { room, devices, lesson, lock, broadcasting }: {
     room: Classroom;
     devices: DeviceView[];
     lesson: boolean;
+    lock: Lock;
     broadcasting: boolean;
   } = $props();
+
+  const locked = $derived(lock !== Lock.LockOff);
+  const lockText = $derived(
+    lock === Lock.LockScreen
+      ? broadcasting ? "Klavye ve fareler kilitli, yayın görünüyor." : "Ekranlar kilitli."
+      : lock === Lock.LockInput ? "Klavye ve fareler kilitli." : "",
+  );
 
   let adding = $state<"" | "scan" | "address">("");
   let backingUp = $state(false);
@@ -96,24 +104,39 @@
 </script>
 
 <div class="lab">
-  <header class={{ lesson }}>
+  <header class={{ lesson, locked }}>
     <div>
       <h1>{#if lesson}Ders sürüyor <time>{clock}</time>{:else}Ders başlamadı{/if}</h1>
       <p>
         {#if devices.length > 0}{devices.length} bilgisayardan {online} tanesi bağlı.{/if}
         {lesson ? "Bağlı ekranlar izleniyor." : "Ekranlar izlenmiyor."}
+        {lockText}
       </p>
     </div>
-    <button class="quiet" onclick={() => (backingUp = true)} disabled={devices.length === 0}>Yedek al</button>
-    <button class="quiet" onclick={() => (adding = "scan")}>Ağı tara</button>
-    <button class="quiet" onclick={() => (adding = "address")}>Cihaz ekle</button>
     {#if !broadcasting}
       <button class="quiet" onclick={() => room.run(() => Service.StartBroadcast())} disabled={devices.length === 0}>Ekranımı yayınla</button>
+    {/if}
+    {#if locked}
+      <button class="unlock" onclick={() => room.run(() => Service.SetLock(Lock.LockOff))}>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10.5" width="14" height="10" rx="2" /><path d="M8 10.5V7a4 4 0 0 1 7.7-1.5" /></svg>
+        Kilidi aç
+      </button>
+    {:else}
+      <button class="quiet" onclick={() => room.run(() => Service.SetLock(Lock.LockScreen))} disabled={devices.length === 0}
+        title="Öğrencilerin ekranı kapanır, klavye ve fareleri çalışmaz">Ekranları kilitle</button>
+      <button class="quiet" onclick={() => room.run(() => Service.SetLock(Lock.LockInput))} disabled={devices.length === 0}
+        title="Öğrenciler ekranlarını görür ama klavye ve fareleri çalışmaz">Klavye ve fareyi kilitle</button>
     {/if}
     <button class="lesson-button" onclick={toggleLesson} disabled={busy || (!lesson && devices.length === 0)}>
       {lesson ? "Dersi bitir" : "Dersi başlat"}
     </button>
   </header>
+
+  <nav aria-label="Cihazlar">
+    <button onclick={() => (adding = "scan")}>Ağı tara</button>
+    <button onclick={() => (adding = "address")}>Cihaz ekle</button>
+    <button onclick={() => (backingUp = true)} disabled={devices.length === 0}>Yedek al</button>
+  </nav>
 
   {#if room.error}
     <div class="problem" role="alert">
@@ -197,6 +220,13 @@
   .quiet:hover { border-color: #fff; }
   .lesson-button { min-width: 8.5rem; border-color: #fff; color: var(--board-deep); font-weight: 650; }
   .lesson .lesson-button { background: var(--chalk); border-color: var(--chalk); color: var(--ink); }
+  header.locked { border-bottom-color: var(--chalk); }
+  .unlock { display: flex; align-items: center; gap: 0.4rem; background: var(--chalk); border-color: var(--chalk); color: var(--ink); font-weight: 650; }
+  .unlock svg { width: 1.1rem; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+
+  nav { display: flex; gap: 0.4rem; padding: 0.5rem 1.5rem; border-bottom: 1px solid var(--line); background: #fff; }
+  nav button { padding: 0.25rem 0.7rem; border-color: transparent; background: none; color: var(--board); font-weight: 600; }
+  nav button:hover:not(:disabled) { border-color: var(--line); }
 
   .problem { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: 0.6rem 1.5rem; background: #f7e3e0; }
   .empty { margin: auto; display: grid; justify-items: center; gap: 0.6rem; padding: 2rem; text-align: center; }

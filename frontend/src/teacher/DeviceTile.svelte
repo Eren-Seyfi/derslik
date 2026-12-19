@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { DeviceView } from "../../bindings/derslik/internal/teacher";
+  import { DeviceLock, type DeviceView } from "../../bindings/derslik/internal/teacher";
   import { seen } from "./when";
 
   let { device, picture, onenlarge, onedit, onmove }: {
@@ -20,9 +20,13 @@
 
   const live = $derived(device.status === "watching" && picture > 0);
   const on = $derived(device.status !== "offline" && device.status !== "update");
+  const failed = $derived(device.lock === DeviceLock.DeviceLockFailed);
   const state = $derived(
     device.status === "offline"
       ? device.seenAt > 0 ? `Çevrimdışı · son görülme ${seen(device.seenAt)}` : "Henüz bağlanmadı"
+      : failed ? "Kilitlenemedi"
+      : device.lock === DeviceLock.DeviceLocked ? `${states[device.status]} · kilitli`
+      : device.lock === DeviceLock.DeviceLocking ? `${states[device.status]} · kilitleniyor…`
       : states[device.status],
   );
   const screenText = $derived.by(() => {
@@ -42,7 +46,7 @@
   }
 </script>
 
-<article class={[device.status, { on }]}>
+<article class={[device.status, { on, failed }]}>
   {#if live}
     <button class="screen" onclick={onenlarge} title="Büyüt" aria-label={`${device.name} ekranını büyüt`}>
       <img src={`/frames/${device.id}?s=${picture}`} alt="" draggable="false" />
@@ -99,8 +103,8 @@
   .on i { background: var(--on); }
   .on .state { color: var(--on); font-weight: 600; }
   .watching .state { color: var(--ink); }
-  .update i, .problem i { background: var(--alarm); }
-  .update .state, .problem .state { color: var(--alarm); font-weight: 600; }
+  .update i, .problem i, .failed i { background: var(--alarm); }
+  .update .state, .problem .state, .failed .state { color: var(--alarm); font-weight: 600; }
   h3 {
     margin: 0.15rem 0 0;
     font-size: 1.05rem;

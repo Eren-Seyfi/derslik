@@ -7,6 +7,7 @@ const views: Record<string, () => Promise<{ default: Component }>> = {
   pair: () => import("./pair/PairApp.svelte"),
   indicator: () => import("./student/Indicator.svelte"),
   broadcast: () => import("./student/Broadcast.svelte"),
+  lock: () => import("./student/Lock.svelte"),
 };
 
 const load = views[new URLSearchParams(location.search).get("view") ?? ""];

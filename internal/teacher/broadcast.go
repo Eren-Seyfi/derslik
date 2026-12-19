@@ -65,6 +65,7 @@ func (s *Server) StartBroadcast() {
 	for _, sess := range s.sessions {
 		s.queue(sess, protocol.BroadcastStart{BroadcastID: b.id})
 	}
+	s.relock()
 	go func() {
 		defer close(b.done)
 		if before != nil {
@@ -95,6 +96,7 @@ func (s *Server) stopBroadcast() {
 	}
 	s.broadcast = nil
 	s.recordBroadcast(EventBroadcastStopped)
+	s.relock()
 }
 
 // recordBroadcast does not stop the teacher from showing their own screen when

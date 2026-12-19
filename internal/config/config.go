@@ -21,7 +21,7 @@ const (
 func (r Role) Valid() bool { return r == RoleStudent || r == RoleTeacher }
 
 // Version is the application version shown to the other side.
-var Version = "0.6.1"
+var Version = "0.7.0"
 
 // PortableRole is set at build time, with -ldflags "-X derslik/internal/config.PortableRole=student",
 // for a copy that runs without setup. Its role cannot be changed.

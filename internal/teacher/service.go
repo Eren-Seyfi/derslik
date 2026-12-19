@@ -33,6 +33,7 @@ type State struct {
 	Enlarged      string       `json:"enlarged"` // device id, or empty for the grid
 	Control       Control      `json:"control"`
 	Broadcast     Broadcast    `json:"broadcast"`
+	Lock          Lock         `json:"lock"`
 }
 
 // Service is the teacher interface's only way into the program.
@@ -77,7 +78,7 @@ func (s *Service) State() State {
 		}
 		return State{Phase: phase, Devices: []DeviceView{}, Control: ControlOff, Broadcast: BroadcastOff}
 	}
-	st := State{Phase: PhaseOpen, Fingerprint: srv.id.Fingerprint().Display(), Devices: srv.Devices(), Broadcast: srv.Broadcast()}
+	st := State{Phase: PhaseOpen, Fingerprint: srv.id.Fingerprint().Display(), Devices: srv.Devices(), Broadcast: srv.Broadcast(), Lock: srv.Locked()}
 	st.Enlarged, st.Control = srv.Enlarged()
 	if start, ok := srv.Lesson(); ok {
 		st.Lesson, st.LessonSeconds = true, int(time.Since(start).Seconds())
@@ -203,6 +204,16 @@ func (s *Service) Shrink() error {
 	}
 	srv.Shrink()
 	return nil
+}
+
+// SetLock locks students' keyboards and mice, with or without their screens,
+// or unlocks them with LockOff.
+func (s *Service) SetLock(mode Lock) error {
+	srv, err := s.open()
+	if err != nil {
+		return err
+	}
+	return srv.SetLock(mode)
 }
 
 func (s *Service) StartControl() error {

@@ -31,6 +31,7 @@ var trayText = map[student.Status]string{
 func runStudent(assets fs.FS, icon, trayIcon []byte, opts config.Options) error {
 	log := studentLog(opts)
 	page := &IndicatorPage{want: student.ModeWatch}
+	lockPage := &LockPage{}
 	cast := &BroadcastPage{}
 	o := baseOptions(assets, icon, opts, "student", log, cast.serve)
 	store := student.Store{Dir: opts.StudentDir(), Portable: opts.Portable}
@@ -42,10 +43,12 @@ func runStudent(assets fs.FS, icon, trayIcon []byte, opts config.Options) error 
 	var window *pairWindow
 	pair := student.NewPairMode(store, studentName(), student.DefaultNetwork(), log, savePairing(store), func() { window.show() })
 	pair.Prepare = func() error { return runElevated("--prepare") }
+	pair.Portable = opts.Portable
 	if opts.Portable {
 		pair.Prepare = func() error { return createIdentity(store) }
 	}
-	o.Services = []application.Service{application.NewService(page), application.NewService(cast), application.NewService(pair)}
+	o.Services = []application.Service{application.NewService(page), application.NewService(cast), application.NewService(pair),
+		application.NewService(lockPage)}
 	// Starting the program again is how to get its window back. The scheduled
 	// task does so as well, but only to bring back a program that was closed.
 	o.SingleInstance.OnSecondInstanceLaunch = func(d application.SecondInstanceData) {
@@ -71,7 +74,7 @@ func runStudent(assets fs.FS, icon, trayIcon []byte, opts config.Options) error 
 	pointer := cursor.NewPointer(log)
 	app.OnShutdown(func() { pointer.Mark(false) })
 	agent := student.NewAgent(store, studentName(), capture.New(), input.New(log), pointer,
-		notice, newProjector(app, cast, notice), log)
+		notice, newProjector(app, cast, notice), newLocker(app, lockPage, notice), log)
 	pair.OnPaired = func() {
 		agent.Wake()
 		window.closeSoon()

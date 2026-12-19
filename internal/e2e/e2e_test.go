@@ -179,13 +179,14 @@ type pupil struct {
 	cam    *camera
 	hands  *hands
 	wall   *wall
+	bolt   *bolt
 	status atomic.Value
 	stop   context.CancelFunc
 	agent  atomic.Pointer[student.Agent]
 }
 
 func (l *lab) pupil(name string) *pupil {
-	p := &pupil{name: name, store: student.Store{Dir: filepath.Join(l.T.TempDir(), "student")}, ind: &indicator{}, wall: &wall{}}
+	p := &pupil{name: name, store: student.Store{Dir: filepath.Join(l.T.TempDir(), "student")}, ind: &indicator{}, wall: &wall{}, bolt: &bolt{}}
 	p.cam = &camera{ind: p.ind}
 	p.hands = &hands{ind: p.ind}
 	p.status.Store(student.Status(""))
@@ -234,7 +235,7 @@ func (l *lab) approve(pm *student.PairMode) {
 }
 
 func (l *lab) run(p *pupil) {
-	a := student.NewAgent(p.store, p.name, p.cam, p.hands, p.hands, p.ind, p.wall, slog.New(slog.DiscardHandler))
+	a := student.NewAgent(p.store, p.name, p.cam, p.hands, p.hands, p.ind, p.wall, p.bolt, slog.New(slog.DiscardHandler))
 	a.Policy, a.Seeker = policy, l.net.Seeker
 	a.OnStatus = func(s student.Status) { p.status.Store(s) }
 	a.Wait = func(int) time.Duration { return 50 * time.Millisecond }

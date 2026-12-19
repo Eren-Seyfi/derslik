@@ -13,7 +13,7 @@ import (
 )
 
 // Version changes whenever the two sides can no longer talk to each other.
-const Version = 4
+const Version = 5
 
 const (
 	MaxText  = 16 << 10
@@ -147,6 +147,25 @@ type (
 	}
 )
 
+// Locking keeps the student's own keyboard and mouse away. It needs a notice on
+// screen like watching does: Screen covers everything with it, otherwise a
+// banner says that input is locked. A new Lock replaces the one before.
+type (
+	Lock struct {
+		LockID uint32 `json:"lockId"`
+		Screen bool   `json:"screen"`
+	}
+	Unlock struct {
+		LockID uint32 `json:"lockId"`
+	}
+	// Locked answers a Lock. OK is false if the notice or the lock failed;
+	// then nothing is locked.
+	Locked struct {
+		LockID uint32 `json:"lockId"`
+		OK     bool   `json:"ok"`
+	}
+)
+
 // Reasons in WatchStopped and ControlStopped.
 const (
 	ReasonRequested = "requested"
@@ -194,6 +213,9 @@ func (BroadcastStart) kind() string   { return "broadcast_start" }
 func (BroadcastStop) kind() string    { return "broadcast_stop" }
 func (BroadcastAlive) kind() string   { return "broadcast_alive" }
 func (BroadcastShowing) kind() string { return "broadcast_showing" }
+func (Lock) kind() string             { return "lock" }
+func (Unlock) kind() string           { return "unlock" }
+func (Locked) kind() string           { return "locked" }
 func (PairHello) kind() string        { return "pair_hello" }
 func (PairAccept) kind() string       { return "pair_accept" }
 func (PairDone) kind() string         { return "pair_done" }
@@ -265,6 +287,9 @@ func (m WatchStopped) Validate() error {
 	known := m.Reason == ReasonRequested || m.Reason == ReasonIndicator || m.Reason == ReasonCapture
 	return errors.Join(check(m.WatchID > 0, "watchId"), check(known, "reason"))
 }
+func (m Lock) Validate() error   { return check(m.LockID > 0, "lockId") }
+func (m Unlock) Validate() error { return check(m.LockID > 0, "lockId") }
+func (m Locked) Validate() error { return check(m.LockID > 0, "lockId") }
 func (m PairHello) Validate() error {
 	return errors.Join(check(m.Protocol > 0, "protocol"),
 		check(ValidName(m.Hostname), "hostname"), check(len(m.Request) == RequestLen, "request"))
@@ -300,11 +325,11 @@ func CleanName(s, fallback string) string {
 // decoders lists the only messages each side may send.
 var decoders = map[Direction]map[string]func([]byte) (Message, error){
 	FromStudent: {"hello": into[Hello], "watch_started": into[WatchStarted], "watch_stopped": into[WatchStopped],
-		"control_started": into[ControlStarted], "control_stopped": into[ControlStopped], "broadcast_showing": into[BroadcastShowing]},
+		"control_started": into[ControlStarted], "control_stopped": into[ControlStopped], "broadcast_showing": into[BroadcastShowing], "locked": into[Locked]},
 	FromTeacher: {"welcome": into[Welcome], "watch_start": into[WatchStart], "watch_stop": into[WatchStop],
 		"watch_view": into[WatchView], "control_start": into[ControlStart], "control_stop": into[ControlStop], "input": into[Input],
 		"broadcast_start": into[BroadcastStart], "broadcast_stop": into[BroadcastStop],
-		"broadcast_alive": into[BroadcastAlive]},
+		"broadcast_alive": into[BroadcastAlive], "lock": into[Lock], "unlock": into[Unlock]},
 	PairFromStudent: {"pair_hello": into[PairHello], "pair_done": into[PairDone]},
 	PairFromTeacher: {"pair_accept": into[PairAccept]},
 }
