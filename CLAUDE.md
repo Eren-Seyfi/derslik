@@ -9,15 +9,20 @@ Ayrıntılar: `docs/superpowers/specs/2026-12-16-asama-1-design.md` (en üstteki
 ## Komutlar
 
 ```
-make dev                  arayüz + Linux geliştirme programı (bin/sinif-dev)
+make build|test|dev [linux] [windows] [macos]   boşluk veya virgülle birden çok platform
+make dev                  arayüz + Linux geliştirme programı (bin/sinif-dev), açmadan
+make dev linux            derler, öğretmen ve öğrenciyi birlikte açar
 make dev-teacher          öğretmen, veriler .devdata/ogretmen
 make dev-pair PC=pc1      eşleştirme ekranı
 make dev-student PC=pc1   öğrenci
 make test                 go vet + go test -race + arayüz testleri (CGO yalnızca burada ve Linux programında)
+make test windows         Windows testleri Wine'da (.devdata/wine), yaklaşık 2,5 dakika
 make windows              CGO'suz, kurulumsuz bin/Ogretmen.exe ve bin/Ogrenci.exe (bin/ altında başka exe kalmaz)
 make kurulum              kurulum dosyası bin/kurulum/SinifKurulum.exe
 make check                test + windows + kurulum
 ```
+
+`build`, `test` ve `dev`'den sonraki kelimeler platformdur, hedef değil. `make dev windows` hep `development` kipinde `bin/gelistirme/` altına derler. macOS programı (`bin/macos/`) Wails'in deneysel `purego` arka ucuyla Linux'ta derlenir, Mac'te hiç denenmedi. Linux ve macOS derlemeleri yalnızca deneme içindir, hep `sinifdev` etiketlidir. Wine dosya sahibini saklamadığı için `TestRemovedStudentIsRejected` orada atlanır.
 
 Windows derlemelerinin kipi `.env`'deki `BUILD_MODE`'dur (`production` varsayılan, `development`; örnek `.env.example`, `.env` repoya girmez). `development` öğrenci simgesinin menüsüne "Kapat" ekler ve öğretmen programı `config.DevPassword`'ü ("gelistirme") kendisi girer, giriş ekranında gösterir (`ServerConfig.DevPassword`, `Service.DevLogin`); yollar aynıdır. Öğretmen paketi kipi bilmez, parolayı kabuk verir. Okullara dağıtılan derleme `production` olmalı. `--role`, `--data-dir`, sahte ekran ve loopback yalnızca `sinifdev` etiketinde açıktır. `server` etiketi yalnızca tarayıcıda denemek içindir; bu kipte Wails `ApplicationStarted` göndermez (`internal/shell/started_server.go`). WebView2'nin çevrimdışı kurulumu `build/webview2/MicrosoftEdgeWebView2RuntimeInstallerX64.exe` olarak elle konur, repoya girmez; yoksa `make kurulum` uyarır.
 

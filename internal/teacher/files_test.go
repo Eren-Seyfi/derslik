@@ -3,6 +3,7 @@ package teacher
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -46,9 +47,11 @@ func TestScan(t *testing.T) {
 		t.Fatalf("pick %+v", p)
 	}
 
-	mk("kötü/CON.txt", "")
-	if _, err := scan([]string{filepath.Join(dir, "kötü")}); err == nil || !strings.Contains(err.Error(), "CON.txt") {
-		t.Fatalf("err = %v", err)
+	if runtime.GOOS != "windows" { // which refuses to make such a file
+		mk("kötü/CON.txt", "")
+		if _, err := scan([]string{filepath.Join(dir, "kötü")}); err == nil || !strings.Contains(err.Error(), "CON.txt") {
+			t.Fatalf("err = %v", err)
+		}
 	}
 	if _, err := scan(nil); err == nil {
 		t.Fatal("nothing chosen, no error")
