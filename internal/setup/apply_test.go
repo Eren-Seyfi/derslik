@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"crypto/ed25519"
 	"crypto/rand"
+	"derslik/internal/config"
 	"encoding/json"
 	"errors"
 	"os"
@@ -191,5 +192,18 @@ func TestWriteResult(t *testing.T) {
 	b, _ = os.ReadFile(path)
 	if json.Unmarshal(b, &o); o.Error != "" || !o.Valid() {
 		t.Fatalf("%s", b)
+	}
+}
+
+func TestUpdatePaths(t *testing.T) {
+	data := t.TempDir()
+	inbox, result, reopen := updatePaths(data, config.RoleStudent)
+	if inbox != filepath.Join(data, "student", config.UpdateInboxDir, config.StagedUpdate) || result != filepath.Join(data, "student", config.UpdateResult) || reopen {
+		t.Errorf("student: %s %s %v", inbox, result, reopen)
+	}
+	inbox, result, reopen = updatePaths(data, config.RoleTeacher)
+	// The teacher folder is everybody's: the result goes where only administrators write.
+	if inbox != filepath.Join(data, "teacher", config.UpdateInboxDir, config.StagedUpdate) || result != filepath.Join(data, config.UpdateResult) || !reopen {
+		t.Errorf("teacher: %s %s %v", inbox, result, reopen)
 	}
 }

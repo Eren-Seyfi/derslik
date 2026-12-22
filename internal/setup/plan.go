@@ -23,6 +23,7 @@ type Args struct {
 	Remove bool        // /UNINSTALL
 	Purge  bool        // /PURGE: also delete the teacher's identity and devices
 	Result string      // /RESULT=<path>: write how it went there; the update task asks for it
+	Reopen bool        // /AC: open the teacher program again afterwards; the update task asks for it
 }
 
 func ParseArgs(args []string) (Args, error) {
@@ -44,6 +45,8 @@ func ParseArgs(args []string) (Args, error) {
 			a.Remove = true
 		case "/PURGE":
 			a.Purge = true
+		case "/AC":
+			a.Reopen = true
 		case "/RESULT":
 			if !windowsAbs(value) {
 				return a, errors.New("/RESULT tam bir dosya yolu ister.")
@@ -62,6 +65,8 @@ func ParseArgs(args []string) (Args, error) {
 		return a, errors.New("/IMAGE yalnızca /ROLE=student ile kullanılır.")
 	case a.Result != "" && (!a.Silent || a.Remove):
 		return a, errors.New("/RESULT yalnızca sessiz kurulumda kullanılır.")
+	case a.Reopen && (!a.Silent || a.Remove):
+		return a, errors.New("/AC yalnızca sessiz kurulumda kullanılır.")
 	}
 	return a, nil
 }
@@ -179,8 +184,58 @@ const UpdateWorkDir = "guncelleme"
 // updateTaskName runs updateTaskXML.
 const updateTaskName = "SinifGuncelle"
 
+// openTaskName runs openTaskXML.
+const openTaskName = "SinifAc"
+
+// openTaskXML describes the task that opens the teacher program again after
+// the update task installed a new version. It has no trigger: setup starts it,
+// and it runs for the people logged on, with their own rights, so that no
+// window opens as SYSTEM.
+func openTaskXML(exe string) []byte {
+	var path strings.Builder
+	xml.EscapeText(&path, []byte(exe))
+	return taskFile(`<?xml version="1.0" encoding="UTF-16"?>
+<Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
+  <RegistrationInfo>
+    <Description>Sınıf yönetiminin öğretmen programını güncellemeden sonra yeniden açar.</Description>
+    <SecurityDescriptor>` + taskSDDL + `</SecurityDescriptor>
+  </RegistrationInfo>
+  <Principals>
+    <Principal id="Users">
+      <GroupId>S-1-5-32-545</GroupId>
+      <RunLevel>LeastPrivilege</RunLevel>
+    </Principal>
+  </Principals>
+  <Settings>
+    <MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>
+    <DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>
+    <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>
+    <AllowHardTerminate>true</AllowHardTerminate>
+    <StartWhenAvailable>false</StartWhenAvailable>
+    <RunOnlyIfNetworkAvailable>false</RunOnlyIfNetworkAvailable>
+    <IdleSettings>
+      <StopOnIdleEnd>false</StopOnIdleEnd>
+      <RestartOnIdle>false</RestartOnIdle>
+    </IdleSettings>
+    <AllowStartOnDemand>true</AllowStartOnDemand>
+    <Enabled>true</Enabled>
+    <Hidden>false</Hidden>
+    <RunOnlyIfIdle>false</RunOnlyIfIdle>
+    <WakeToRun>false</WakeToRun>
+    <ExecutionTimeLimit>PT0S</ExecutionTimeLimit>
+    <Priority>5</Priority>
+  </Settings>
+  <Actions Context="Users">
+    <Exec>
+      <Command>` + path.String() + `</Command>
+    </Exec>
+  </Actions>
+</Task>
+`)
+}
+
 // updateTaskXML describes the task that installs an update the student
-// program took from its teacher. It runs as SYSTEM, at start-up and every 15
+// program took from its teacher, or the teacher program from GitHub. It runs as SYSTEM, at start-up and every 15
 // minutes in case nobody started it, and when the student program asks. It
 // does nothing without a staged update.
 func updateTaskXML(exe string) []byte {
@@ -274,5 +329,6 @@ func removals(data string, keepTeacher bool) ([]string, error) {
 		return nil, err
 	}
 	return append([]string{filepath.Join(data, "role.json"), filepath.Join(data, string(config.RoleStudent)), filepath.Join(data, UpdateWorkDir),
+		filepath.Join(data, config.UpdateResult), filepath.Join(teacher, config.UpdateInboxDir),
 		filepath.Join(teacher, config.RememberGeneration)}, legacy...), nil
 }

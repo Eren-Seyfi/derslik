@@ -94,6 +94,13 @@ type ServerConfig struct {
 	PickUpdate func() (string, error)
 	// RunInstaller starts a setup program with administrator rights.
 	RunInstaller func(exe string) error
+	// RunUpdateTask starts the update task, which installs what this program
+	// left in its UpdateInboxDir; nil without one (the portable copy).
+	RunUpdateTask func() error
+	// Releases is asked for a newer version once at start-up; nil asks nobody.
+	Releases Releases
+	// UpdateResult is the file the update task's setup writes; "" without one.
+	UpdateResult string
 }
 
 // Server exists only while the teacher is logged in.
@@ -183,7 +190,7 @@ func Start(cfg ServerConfig, id *identity.Identity, store *Store) (*Server, erro
 		updates: map[identity.Fingerprint]*updateDelivery{}, failedUpdate: map[identity.Fingerprint]string{},
 		reported: map[identity.Fingerprint]time.Time{}, setAside: map[identity.Fingerprint]time.Time{},
 		versions: map[identity.Fingerprint]string{}, updateOnly: map[identity.Fingerprint]int{}}
-	s.update = loadUpdate(s.updateDir(), cfg.ReleaseKey, s.buildMode(), s.ownVersion())
+	s.update = loadUpdate(updateDir(cfg.Dir), cfg.ReleaseKey, s.buildMode(), s.ownVersion())
 	tlsCfg, err := identity.Server(id, store.Has)
 	if err != nil {
 		return nil, err

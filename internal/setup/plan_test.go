@@ -191,3 +191,51 @@ func TestRemovals(t *testing.T) {
 		}
 	}
 }
+
+func TestParseArgsReopen(t *testing.T) {
+	if got, err := ParseArgs([]string{"/S", "/AC"}); err != nil || !got.Reopen || !got.Silent {
+		t.Fatalf("%+v %v", got, err)
+	}
+	for _, bad := range []string{"/AC", "/S /UNINSTALL /AC"} {
+		if _, err := ParseArgs(strings.Fields(bad)); err == nil {
+			t.Errorf("accepted %q", bad)
+		}
+	}
+}
+
+// The task that opens the teacher program after an update: for the person
+// logged on, with their own rights, only when setup asks.
+func TestOpenTaskXML(t *testing.T) {
+	text := decodeTask(t, openTaskXML(`C:\Program Files\A & B\sinif.exe`))
+	var task struct {
+		RegistrationInfo struct{ SecurityDescriptor string }
+		Triggers         *struct{}
+		Principals       struct {
+			Principal struct{ GroupId, RunLevel string }
+		}
+		Actions struct {
+			Exec struct{ Command, Arguments string }
+		}
+	}
+	if err := xml.Unmarshal([]byte(text), &task); err != nil {
+		t.Fatal(err)
+	}
+	p, e := task.Principals.Principal, task.Actions.Exec
+	if task.RegistrationInfo.SecurityDescriptor != taskSDDL || task.Triggers != nil || p.GroupId != "S-1-5-32-545" || p.RunLevel != "LeastPrivilege" ||
+		e.Command != `C:\Program Files\A & B\sinif.exe` || e.Arguments != "" || strings.Contains(text, "--background") {
+		t.Fatalf("%+v", task)
+	}
+}
+
+func TestRemovalsKeepTeacherUpdate(t *testing.T) {
+	data := t.TempDir()
+	kept, err := removals(data, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range []string{filepath.Join(data, "teacher", config.UpdateInboxDir), filepath.Join(data, config.UpdateResult)} {
+		if !slices.Contains(kept, p) {
+			t.Errorf("%s stays: %v", p, kept)
+		}
+	}
+}

@@ -247,15 +247,20 @@ type UpdateView struct {
 	Students   map[string]int `json:"students"`   // connected students by version
 	Busy       string         `json:"busy"`       // why students cannot be updated now
 	Enabled    bool           `json:"enabled"`    // built with a release key
+	// LastFailure is why the last try to install a newer version failed.
+	LastFailure string `json:"lastFailure"`
 }
 
 func (s *Server) ownVersion() string { return config.Version }
 
-func (s *Server) buildMode() string {
-	if s.cfg.BuildMode == "" {
+func (s *Server) buildMode() string { return releaseMode(s.cfg) }
+
+// releaseMode is the kind of update files this program takes.
+func releaseMode(cfg ServerConfig) string {
+	if cfg.BuildMode == "" {
 		return release.ModeProduction
 	}
-	return s.cfg.BuildMode
+	return cfg.BuildMode
 }
 
 // ChooseUpdate asks for an update file and keeps it.
@@ -267,7 +272,7 @@ func (s *Server) ChooseUpdate() (UpdateView, error) {
 	if err != nil || path == "" {
 		return s.UpdateView(), err
 	}
-	u, err := chooseUpdate(s.updateDir(), path, s.cfg.ReleaseKey, s.buildMode(), s.ownVersion())
+	u, err := chooseUpdate(updateDir(s.cfg.Dir), path, s.cfg.ReleaseKey, s.buildMode(), s.ownVersion())
 	if err != nil {
 		return s.UpdateView(), err
 	}
@@ -279,39 +284,36 @@ func (s *Server) ChooseUpdate() (UpdateView, error) {
 	return s.UpdateView(), nil
 }
 
-func (s *Server) updateDir() string { return filepath.Join(s.cfg.Dir, "guncelleme") }
+// updateDir, below the teacher folder dir, keeps the chosen update file.
+func updateDir(dir string) string { return filepath.Join(dir, "guncelleme") }
 
-// InstallUpdate runs the setup program of a newer file on this computer. It
-// asks Windows for administrator rights and closes this program.
+// InstallUpdate installs a newer chosen file on this computer and so closes
+// this program.
 func (s *Server) InstallUpdate() error {
-	if s.cfg.Portable {
-		return errors.New("Taşınabilir sürüm kendini güncellemez. Yeni Ogretmen.exe dosyasını kullanın.")
-	}
 	s.mu.Lock()
 	u := s.update
 	s.mu.Unlock()
+	if s.cfg.Portable {
+		return installFile(s.cfg, "", u, true)
+	}
 	if u == nil || !release.Newer(u.h.Version, s.ownVersion()) {
 		return errors.New("Bu bilgisayardan yeni bir güncelleme dosyası seçilmedi.")
 	}
-	if s.cfg.RunInstaller == nil {
-		return errors.New("Kurulum başlatılamıyor.")
-	}
-	exe, cleanup, err := u.installer(s.cfg.ReleaseKey)
-	if err != nil {
-		return err
-	}
-	if err := s.cfg.RunInstaller(exe); err != nil {
-		cleanup()
-		return err
-	}
-	s.cfg.Log.Info("güncelleme kuruluyor", "sürüm", u.h.Version)
-	return nil
+	return installFile(s.cfg, s.busy(), u, true)
+}
+
+// busy says why nothing may be updated now.
+func (s *Server) busy() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.updateBusy()
 }
 
 // UpdateView describes versions for the information page.
 func (s *Server) UpdateView() UpdateView {
 	own := s.ownVersion()
-	v := UpdateView{Own: own, Portable: s.cfg.Portable, Students: map[string]int{}, Enabled: len(s.cfg.ReleaseKey) > 0}
+	v := UpdateView{Own: own, Portable: s.cfg.Portable, Students: map[string]int{}, Enabled: len(s.cfg.ReleaseKey) > 0,
+		LastFailure: lastFailure(s.cfg.UpdateResult, own)}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.update != nil {

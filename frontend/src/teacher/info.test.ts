@@ -1,7 +1,7 @@
 // Runs with Node itself: npm test
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { newer, newerStudent, studentSummary, tileUpdate } from "./info.ts";
+import { newer, newerStudent, showPrompt, studentSummary, tileUpdate } from "./info.ts";
 
 test("versions compare by number", () => {
   assert.equal(newer("0.10.0", "0.9.4"), true);
@@ -31,4 +31,16 @@ test("a tile tells how its update goes", () => {
   assert.equal(tileUpdate({ state: "installing", percent: 100, reason: "" }), "Güncelleme kuruluyor");
   assert.equal(tileUpdate({ state: "failed", percent: 0, reason: "Disk dolu" }), "Güncelleme başarısız: Disk dolu");
   assert.equal(tileUpdate({ state: "", percent: 0, reason: "" }), "");
+});
+
+test("the new-version window shows until dismissed, never in the automatic mode", () => {
+  const v = (phase: string, auto = false) => ({ phase, auto });
+  assert.equal(showPrompt(undefined, false), false);
+  assert.equal(showPrompt(v(""), false), false);
+  assert.equal(showPrompt(v("available"), false), true);
+  assert.equal(showPrompt(v("available"), true), false);
+  assert.equal(showPrompt(v("available", true), false), false);
+  assert.equal(showPrompt(v("downloading"), false), true);
+  assert.equal(showPrompt(v("failed"), false), true);
+  assert.equal(showPrompt(v("installing"), false), false);
 });

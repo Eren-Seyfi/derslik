@@ -10,6 +10,7 @@ import (
 	"derslik/internal/capture"
 	"derslik/internal/config"
 	"derslik/internal/netguard"
+	"derslik/internal/online"
 	"derslik/internal/release"
 	"derslik/internal/teacher"
 )
@@ -100,6 +101,11 @@ func runTeacher(assets fs.FS, icon []byte, opts config.Options) error {
 		Portable:     opts.Portable,
 		PickUpdate:   func() (string, error) { return pickUpdate(app, window) },
 		RunInstaller: startElevated,
+		// New versions come from GitHub, signed with the release key; the
+		// update task installs them without asking for administrator rights.
+		Releases:      releases(),
+		RunUpdateTask: updateTask(opts),
+		UpdateResult:  updateResultPath(opts),
 	})
 	if err != nil {
 		return err
@@ -119,7 +125,34 @@ func runTeacher(assets fs.FS, icon []byte, opts config.Options) error {
 		BackgroundColour:           application.NewRGB(243, 245, 242),
 		DefaultContextMenuDisabled: !config.DevBuild,
 	})
+	onStarted(app, func() { go svc.CheckOnline() })
 	return app.Run()
+}
+
+// releases is where the teacher program looks for a new version: nowhere in
+// the Linux trial build.
+func releases() teacher.Releases {
+	if config.DevBuild || config.UpdateRepo == "" {
+		return nil
+	}
+	return online.GitHub(config.UpdateRepo)
+}
+
+// updateTask starts the update task of an installed copy.
+func updateTask(opts config.Options) func() error {
+	if opts.Portable {
+		return nil
+	}
+	return startUpdateTask
+}
+
+// updateResultPath is where the update task's setup says how it went: in the
+// data folder, which only administrators write.
+func updateResultPath(opts config.Options) string {
+	if opts.Portable {
+		return ""
+	}
+	return filepath.Join(opts.DataDir, config.UpdateResult)
 }
 
 // devPassword is typed by the program itself in a development build.

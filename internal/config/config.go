@@ -21,7 +21,12 @@ const (
 func (r Role) Valid() bool { return r == RoleStudent || r == RoleTeacher }
 
 // Version is the application version shown to the other side.
-var Version = "0.10.0"
+var Version = "0.11.0"
+
+// UpdateRepo is the GitHub repository (owner/name) whose newest release the
+// teacher program checks at start-up, the program's only way to the internet.
+// Empty checks nothing; set it with -ldflags "-X derslik/internal/config.UpdateRepo=…".
+var UpdateRepo = "Eren-Seyfi/derslik"
 
 // PortableRole is set at build time, with -ldflags "-X derslik/internal/config.PortableRole=student",
 // for a copy that runs without setup. Its role cannot be changed.
@@ -73,8 +78,10 @@ type Options struct {
 // FirstPairingDir, below StudentDir, takes a computer's first teacher.
 const FirstPairingDir = "onay"
 
-// Below StudentDir: the student program leaves an update from the teacher in
-// UpdateInboxDir as StagedUpdate, and setup writes how it went to UpdateResult.
+// Below StudentDir and TeacherDir, a program leaves an update in UpdateInboxDir
+// as StagedUpdate: the student one from its teacher, the teacher one from
+// GitHub. Setup writes how it went to UpdateResult, below StudentDir for the
+// student and in the data folder for the teacher.
 const (
 	UpdateInboxDir = "gelen-guncelleme"
 	StagedUpdate   = "gelen.sinifguncelleme"

@@ -1,0 +1,176 @@
+package teacher
+
+import (
+	"context"
+	"errors"
+	"io"
+	"log/slog"
+	"os"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"derslik/internal/config"
+	"derslik/internal/online"
+	"derslik/internal/release"
+)
+
+// fakeReleases serves one file as GitHub's newest release.
+type fakeReleases struct {
+	latest    online.Latest
+	err       error
+	file      string // served by Download
+	downloads atomic.Int32
+}
+
+func (f *fakeReleases) Latest(context.Context) (online.Latest, error) { return f.latest, f.err }
+func (f *fakeReleases) Page() string                                  { return "https://github.com/a/b/releases/latest" }
+func (f *fakeReleases) Download(_ context.Context, _ online.Latest, w io.Writer, progress func(int64)) error {
+	f.downloads.Add(1)
+	data, err := os.ReadFile(f.file)
+	if err != nil {
+		return err
+	}
+	n, err := w.Write(data)
+	progress(int64(n))
+	return err
+}
+
+// newer is a version above this program's.
+const newer = "99.0.0"
+
+type onlineKit struct {
+	svc              *Service
+	rel              *fakeReleases
+	tasks, installer int
+	taskErr          error
+}
+
+func newOnlineKit(t *testing.T, k updateKit, version string) *onlineKit {
+	o := &onlineKit{rel: &fakeReleases{latest: online.Latest{Version: newer, URL: "https://x/f", Size: 1}, file: k.file(version, release.ModeProduction)}}
+	svc, err := NewService(ServerConfig{Dir: t.TempDir(), ReleaseKey: k.pub, Log: slog.New(slog.DiscardHandler), OnChange: func() {},
+		Releases:      o.rel,
+		RunUpdateTask: func() error { o.tasks++; return o.taskErr },
+		RunInstaller:  func(string) error { o.installer++; return nil },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(svc.Close)
+	o.svc = svc
+	return o
+}
+
+func TestCheckOnlineNewer(t *testing.T) {
+	o := newOnlineKit(t, newUpdateKit(t), newer)
+	o.svc.CheckOnline()
+	v := o.svc.OnlineView()
+	if v.Phase != OnlineAvailable || v.Latest != newer || o.rel.downloads.Load() != 0 {
+		t.Fatalf("%+v, %d downloads", v, o.rel.downloads.Load())
+	}
+}
+
+func TestCheckOnlineSameOrError(t *testing.T) {
+	o := newOnlineKit(t, newUpdateKit(t), newer)
+	o.rel.latest.Version = config.Version
+	o.svc.CheckOnline()
+	if v := o.svc.OnlineView(); v.Phase != OnlineNone {
+		t.Fatalf("same version: %+v", v)
+	}
+	o.rel.err = errors.New("internet yok")
+	o.svc.CheckOnline()
+	if v := o.svc.OnlineView(); v.Phase != OnlineNone || v.Error != "" {
+		t.Fatalf("no internet: %+v", v)
+	}
+}
+
+func TestAutoInstallsAtStart(t *testing.T) {
+	o := newOnlineKit(t, newUpdateKit(t), newer)
+	if err := o.svc.SetAutoUpdate(true); err != nil {
+		t.Fatal(err)
+	}
+	o.svc.CheckOnline()
+	if v := o.svc.OnlineView(); v.Phase != OnlineInstalling || o.tasks != 1 || o.installer != 0 {
+		t.Fatalf("%+v, task %d installer %d", v, o.tasks, o.installer)
+	}
+}
+
+func TestAutoNeverAsksForAdmin(t *testing.T) {
+	o := newOnlineKit(t, newUpdateKit(t), newer)
+	o.svc.SetAutoUpdate(true)
+	o.taskErr = errors.New("görev yok")
+	o.svc.CheckOnline()
+	if v := o.svc.OnlineView(); v.Phase != OnlineFailed || v.Error == "" || o.installer != 0 {
+		t.Fatalf("%+v, installer %d", v, o.installer)
+	}
+	// The button may ask Windows.
+	if err := o.svc.InstallOnline(); err != nil || o.installer != 1 {
+		t.Fatalf("%v, installer %d", err, o.installer)
+	}
+}
+
+func TestInstallOnlineWrongVersion(t *testing.T) {
+	o := newOnlineKit(t, newUpdateKit(t), "98.0.0")
+	o.svc.CheckOnline()
+	if err := o.svc.InstallOnline(); err == nil {
+		t.Fatal("installed another version than the release's")
+	}
+	if v := o.svc.OnlineView(); v.Phase != OnlineFailed || o.tasks != 0 {
+		t.Fatalf("%+v, task %d", v, o.tasks)
+	}
+}
+
+func TestInstallOnlineUnsigned(t *testing.T) {
+	k := newUpdateKit(t)
+	o := newOnlineKit(t, newUpdateKit(t), newer)
+	o.svc.cfg.ReleaseKey = k.pub
+	// A good file chosen before stays.
+	if _, err := chooseUpdate(updateDir(o.svc.cfg.Dir), k.file(config.Version, release.ModeProduction), k.pub, release.ModeProduction, config.Version); err != nil {
+		t.Fatal(err)
+	}
+	o.svc.CheckOnline()
+	if err := o.svc.InstallOnline(); err == nil || o.tasks != 0 {
+		t.Fatalf("%v, task %d", err, o.tasks)
+	}
+	if u := loadUpdate(updateDir(o.svc.cfg.Dir), k.pub, release.ModeProduction, config.Version); u == nil || u.h.Version != config.Version {
+		t.Fatalf("kept %+v", u)
+	}
+}
+
+func TestInstallOnlineBusy(t *testing.T) {
+	o := newOnlineKit(t, newUpdateKit(t), newer)
+	o.svc.CheckOnline()
+	o.svc.server = &Server{cfg: o.svc.cfg, lesson: time.Now()}
+	if err := o.svc.InstallOnline(); !errors.Is(err, errBusyInstall) {
+		t.Fatal(err)
+	}
+	if v := o.svc.OnlineView(); v.Phase != OnlineAvailable || o.tasks != 0 {
+		t.Fatalf("%+v, task %d", v, o.tasks)
+	}
+	o.svc.server = nil
+}
+
+func TestPortableOnlyTells(t *testing.T) {
+	o := newOnlineKit(t, newUpdateKit(t), newer)
+	o.svc.cfg.Portable = true
+	o.svc.SetAutoUpdate(true)
+	o.svc.CheckOnline()
+	v := o.svc.OnlineView()
+	if v.Phase != OnlineAvailable || !v.Portable || v.Page == "" || o.rel.downloads.Load() != 0 {
+		t.Fatalf("%+v", v)
+	}
+	if err := o.svc.InstallOnline(); err == nil {
+		t.Fatal("portable copy installed")
+	}
+}
+
+func TestSetAutoUpdate(t *testing.T) {
+	o := newOnlineKit(t, newUpdateKit(t), newer)
+	if o.svc.OnlineView().Auto {
+		t.Fatal("on at first")
+	}
+	o.svc.SetAutoUpdate(true)
+	if !o.svc.OnlineView().Auto || !loadSettings(o.svc.cfg.Dir).AutoUpdate {
+		t.Fatal("not kept")
+	}
+}

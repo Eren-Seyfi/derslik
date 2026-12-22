@@ -1,5 +1,5 @@
 import { Events } from "@wailsio/runtime";
-import { Service, type State, type UpdateView } from "../../bindings/derslik/internal/teacher";
+import { Service, type OnlineView, type State, type UpdateView } from "../../bindings/derslik/internal/teacher";
 import { messageOf } from "../shared/errors";
 
 /** What the teacher window knows. Go owns the truth; this is its latest copy. */
@@ -7,6 +7,8 @@ export class Classroom {
   state = $state.raw<State>();
   /** Versions, for the information dialog and the warning strip. */
   update = $state.raw<UpdateView>();
+  /** A new version from GitHub; known before the password too. */
+  online = $state.raw<OnlineView>();
   error = $state("");
   /** Newest picture number per device. */
   pictures = $state<Record<string, number>>({});
@@ -42,6 +44,7 @@ export class Classroom {
         this.lessonStart = Date.now() - next.lessonSeconds * 1000;
         for (const d of next.devices) this.pictures[d.id] = d.seq;
         this.state = next;
+        this.online = await Service.OnlineView();
         if (next.phase === "open") this.update = await Service.UpdateView();
       } while (this.#again);
     } catch (e) {

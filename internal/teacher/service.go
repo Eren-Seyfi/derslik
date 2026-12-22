@@ -1,6 +1,7 @@
 package teacher
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -50,13 +51,19 @@ type Service struct {
 
 	mu     sync.Mutex
 	server *Server
+
+	ctx    context.Context // ends with Close
+	cancel context.CancelFunc
+	omu    sync.Mutex // guards online
+	online onlineState
 }
 
 func NewService(cfg ServerConfig) (*Service, error) {
 	if err := os.MkdirAll(cfg.Dir, 0o700); err != nil {
 		return nil, err
 	}
-	return &Service{cfg: cfg, now: time.Now}, nil
+	ctx, cancel := context.WithCancel(context.Background())
+	return &Service{cfg: cfg, now: time.Now, ctx: ctx, cancel: cancel}, nil
 }
 
 func (s *Service) identityPath() string { return filepath.Join(s.cfg.Dir, "identity.json") }
@@ -407,6 +414,7 @@ func (s *Service) ReorderDevices(ids []string) error {
 //
 //wails:ignore
 func (s *Service) Close() {
+	s.cancel()
 	if srv, err := s.open(); err == nil {
 		srv.Close()
 	}

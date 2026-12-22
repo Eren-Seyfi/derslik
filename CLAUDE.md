@@ -2,9 +2,9 @@
 
 Okul laboratuvarı için yerel ağda çalışan sınıf yönetimi. Geliştirme Linux'ta, hedef Windows 10/11 amd64. Go + Wails v3.1.0 + Svelte 5. Arayüz metinleri Türkçe, kod adları İngilizce. Modül adı `derslik`, program `sinif.exe`.
 
-**Durum:** Beş aşama ve sonrasındaki değişiklikler (kodsuz eşleştirme, kırmızı imleç, kendiliğinden ayarlanan yayın kalitesi, klavye ve fare kilidi, dosya gönderme, beyaz tahta, hatırlanan öğretmen parolası, toplu bağlanma, uzaktan güncelleme; sürüm 0.10.0) kodlandı. Aşama 4, 5, 0.6–0.10 gerçek Windows'ta henüz denenmedi.
+**Durum:** Beş aşama ve sonrasındaki değişiklikler (kodsuz eşleştirme, kırmızı imleç, kendiliğinden ayarlanan yayın kalitesi, klavye ve fare kilidi, dosya gönderme, beyaz tahta, hatırlanan öğretmen parolası, toplu bağlanma, uzaktan güncelleme, GitHub'dan güncelleme; sürüm 0.11.0) kodlandı. Aşama 4, 5, 0.6–0.11 gerçek Windows'ta henüz denenmedi.
 
-Ayrıntılar: `docs/superpowers/specs/2026-12-16-asama-1-design.md` (en üstteki "Yapılan hali" bölümü önceliklidir), `docs/superpowers/specs/2026-12-16-asama-3-notlar.md`, `docs/superpowers/specs/2026-12-16-asama-4-notlar.md`, `docs/superpowers/specs/2026-12-16-asama-5-notlar.md`, `docs/superpowers/specs/2026-12-19-0.6-notlar.md` (eşleştirme bunlardan sonra değişti, en günceli bu), `docs/superpowers/specs/2026-12-19-0.7-notlar.md` (kilit), `docs/superpowers/specs/2026-12-19-0.8-notlar.md` (dosya gönderme), `docs/superpowers/specs/2026-12-19-0.9-notlar.md` (beyaz tahta), `docs/superpowers/specs/2026-12-22-0.10-notlar.md` (uzaktan güncelleme). Kullanıcı belgesi: `docs/kurulum.md`.
+Ayrıntılar: `docs/superpowers/specs/2026-12-16-asama-1-design.md` (en üstteki "Yapılan hali" bölümü önceliklidir), `docs/superpowers/specs/2026-12-16-asama-3-notlar.md`, `docs/superpowers/specs/2026-12-16-asama-4-notlar.md`, `docs/superpowers/specs/2026-12-16-asama-5-notlar.md`, `docs/superpowers/specs/2026-12-19-0.6-notlar.md` (eşleştirme bunlardan sonra değişti, en günceli bu), `docs/superpowers/specs/2026-12-19-0.7-notlar.md` (kilit), `docs/superpowers/specs/2026-12-19-0.8-notlar.md` (dosya gönderme), `docs/superpowers/specs/2026-12-19-0.9-notlar.md` (beyaz tahta), `docs/superpowers/specs/2026-12-22-0.10-notlar.md` (uzaktan güncelleme), `docs/superpowers/specs/2026-12-22-0.11-notlar.md` (GitHub'dan güncelleme). Kullanıcı belgesi: `docs/kurulum.md`.
 
 ## Komutlar
 
@@ -21,6 +21,7 @@ make windows              CGO'suz, kurulumsuz bin/Ogretmen.exe ve bin/Ogrenci.ex
 make kurulum              kurulum dosyası bin/kurulum/SinifKurulum.exe
 make check                test + windows + kurulum
 make yayin-anahtari       güncellemeleri imzalayan anahtar (bir kez; ~/.config/sinif/yayin-anahtari, build/yayin.pub)
+make yayinla NOT="…"      imzalı güncellemeyi ve kurulumu GitHub Release yapar (production, gh)
 make guncelleme           imzalı bin/guncelleme/Sinif-<sürüm>.sinifguncelleme
 ```
 
@@ -37,7 +38,8 @@ Windows derlemelerinin kipi `.env`'deki `BUILD_MODE`'dur (`production` varsayıl
 - Gösterge görünmüyorsa kare üretilmez ve gönderilmez. Gizli izleme, tuş kaydı, antivirüs atlatma, süreç gizleme eklenmez.
 - Kilit uyarısı çizildiğini bildirmeden girdi tutulmaz (`LockPage.Shown`). Tuş ve düğme bırakmaları kilitte de geçer; öğretmenin gönderdiği girdi yalnızca kontrol sürerken geçer. Kilit; açma, ders sonu, program kapanışı ve bağlantı kopmasıyla biter. Yayın sürerken ekran kilidi şerit olur.
 - Kontrol hangi yoldan biterse bitsin öğretmen girdisinin kilitten geçişi kaldırılır (`AllowTeacher(false)`).
-- Tek istisna güncellemedir: öğrenci, öğretmenin gönderdiği `.sinifguncelleme` dosyasını yayın anahtarıyla doğrulayıp `student\gelen-guncelleme`'ye koyar; yalnızca `SinifGuncelle` görevi (SYSTEM) onu yönetici klasörüne (`guncelleme`) kopyalar, kopyayı `release.Verify` ve `release.Check` (daha yeni sürüm, aynı kip) ile yeniden denetler ve içindeki `SinifKurulum.exe /S /RESULT=` çalıştırır (`setup.Stage`). Öğrencinin kendisi hiçbir dosyayı çalıştırmaz. Taşınabilir sürüm güncelleme almaz.
+- Tek istisna güncellemedir: öğrenci, öğretmenin gönderdiği `.sinifguncelleme` dosyasını yayın anahtarıyla doğrulayıp `student\gelen-guncelleme`'ye koyar; yalnızca `SinifGuncelle` görevi (SYSTEM) onu yönetici klasörüne (`guncelleme`) kopyalar, kopyayı `release.Verify` ve `release.Check` (daha yeni sürüm, aynı kip) ile yeniden denetler ve içindeki `SinifKurulum.exe /S /RESULT=` çalıştırır (`setup.Stage`). Öğrencinin kendisi hiçbir dosyayı çalıştırmaz. Taşınabilir sürüm güncelleme almaz. Öğretmen de kendini aynı görevle kurar (`teacher\gelen-guncelleme`, sonuç `ProgramData\Sinif\son-guncelleme.json`); kurulum `/AC` ile `SinifAc` görevini (Users, en düşük yetki) çalıştırıp programı yeniden açar. Otomatik kip ve görev hatası UAC açmaz; UAC yedeği yalnızca düğmeyle.
+- Tek internet bağlantısı: öğretmen programı açılışta `config.UpdateRepo`'nun son GitHub Release'ine HTTPS ile bakar ve dosyayı indirir (`internal/online`, `teacher/online.go`). İstekte sürüm dışında bilgi yok; öğrenci internete çıkmaz. İndirilen dosya yalnızca yayın anahtarıyla doğrulanıp başlıktaki sürüm varlık adıyla aynıysa saklanır. `sinifdev` bakmaz. **Otomatik güncelleme** `teacher\ayarlar.json`'dadır, kapalı başlar.
 - Güncelleme mesajları (`UpdateOffer`, `UpdateChunk`, `UpdateEnd`, `UpdateCancel`, `UpdateRequest`, `UpdateResult`) ve `Hello`/`Welcome` dondurulmuştur: başka protokoldeki öğrenci yalnızca güncellenebilir (`serveUpdateOnly`, `updateOnly`). Ders, yayın, kilit veya dosya gönderimi sürerken güncelleme gönderilmez. Öğretmen yalnızca kendi sürümündeki dosyayı dağıtır; öğrencinin bildirdiği başarısızlıktan sonra kendiliğinden yeniden denemez. Welcome yazılmadan güncelleme gönderilmez (`session.welcomed`).
 - Gelen dosyalar yalnızca öğrencinin `Belgeler\Sınıf` klasörüne, önce `.gelen-…` geçici klasörüne `os.Root` ile ve `O_EXCL` ile yazılır, eksiksizse taşınır. Hiçbir dosya açılmaz, çalıştırılmaz. Yol `protocol.ValidPath` ile Windows kurallarına göre denetlenir. Dosya yalnızca öğretmenden öğrenciye gider.
 - Dosya gönderimi oturumun context'iyle yazılır; durdurma parçalar arasında denetlenir.
@@ -94,6 +96,7 @@ Windows derlemelerinin kipi `.env`'deki `BUILD_MODE`'dur (`production` varsayıl
 - Windows 10'un 2004 öncesi sürümlerinde öğretmen penceresi yayında siyah alan olarak görünür.
 - Beyaz tahtanın sayfaları kaydedilmez; öğretmen programı kapanınca gider.
 - Yayın öğrencinin klavyesini kilitlemez; öğrenci Alt+Tab ile başka programa geçebilir ama görüntü üstte kalır.
+- GitHub, okulun IP adresini ve öğretmen programının sürümünü görür. Windows'un vekil sunucu ayarı okunmaz, yalnızca `HTTPS_PROXY`. Öğretmen bilgisayarında iki oturum açıksa güncellemeden sonra program ikisinde de açılabilir. 0.10 GitHub'a bakmaz; 0.11'e bir kez dosyayla geçilir.
 - Yayın anahtarı kaybolursa uzaktan güncelleme biter; yeni anahtarlı sürüm her bilgisayara elle kurulur. Anahtarı ele geçiren, bütün öğrenci bilgisayarlarında yönetici olarak program çalıştırabilir.
 - 0.9.4 ve öncesi uzaktan güncellenemez; 0.10'a bir kez elle geçilir.
 - Taşınabilir sürümde öğrencinin dosyaları kendisine aittir: öğretmenini değiştirebilir, eşleşmeyi silebilir, kimliğini kopyalayabilir. Program kendiliğinden başlamaz.

@@ -183,7 +183,25 @@ func (s *Setup) setUpTeacher() error {
 			return fmt.Errorf("Kısayol oluşturulamadı. (%w)", err)
 		}
 	}
-	return nil
+	// The teacher program leaves an update from GitHub here, as the student
+	// program does one from its teacher; the update task installs it and has
+	// the program opened again.
+	if err := acl.SharedDir(filepath.Join(s.data, string(config.RoleTeacher), config.UpdateInboxDir)); err != nil {
+		return err
+	}
+	if err := s.createTask(updateTaskName, updateTaskXML(s.exe())); err != nil {
+		return err
+	}
+	return s.createTask(openTaskName, openTaskXML(s.exe()))
+}
+
+// Reopen opens the teacher program again for the people logged on, with their
+// own rights, after the update task installed it. Failing only means opening
+// it by hand.
+func (s *Setup) Reopen() {
+	if err := s.run("schtasks.exe", "/Run", "/TN", openTaskName); err != nil {
+		s.log("program yeniden açılamadı: %v", err)
+	}
 }
 
 func (s *Setup) pairShortcut() string { return filepath.Join(s.menu, "Öğretmenle eşleştir.lnk") }
@@ -252,7 +270,7 @@ func (s *Setup) KeepsTeacher() bool {
 // Uninstall removes everything. The teacher's files stay unless purge is set:
 // without a backup they cannot be made again.
 func (s *Setup) Uninstall(purge bool) error {
-	for _, name := range []string{taskName, updateTaskName} {
+	for _, name := range []string{taskName, updateTaskName, openTaskName} {
 		if s.taskExists(name) {
 			if err := s.run("schtasks.exe", "/Delete", "/TN", name, "/F"); err != nil {
 				return fmt.Errorf("Zamanlanmış görev silinemedi. (%w)", err)

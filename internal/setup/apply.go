@@ -114,6 +114,18 @@ func copyStaged(root *os.Root, name, to string) (int64, error) {
 	return n, err
 }
 
+// updatePaths says where the program of role leaves an update for the update
+// task, where setup writes how it went, and whether setup opens the program
+// again. The teacher folder is everybody's, so the teacher's result goes to the
+// data folder, which only administrators write.
+func updatePaths(data string, role config.Role) (inbox, result string, reopen bool) {
+	inbox = filepath.Join(data, string(role), config.UpdateInboxDir, config.StagedUpdate)
+	if role == config.RoleTeacher {
+		return inbox, filepath.Join(data, config.UpdateResult), true
+	}
+	return inbox, filepath.Join(data, string(role), config.UpdateResult), false
+}
+
 // WriteResult records how an update to version ended, for the student
 // program to tell the teacher.
 func WriteResult(path, version string, failure error) error {

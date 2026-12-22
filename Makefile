@@ -46,7 +46,7 @@ endif
 
 .DEFAULT_GOAL := yardim
 .NOTPARALLEL:
-.PHONY: yardim help build test dev check windows kurulum guncelleme yayin-anahtari mode syso bindings frontend \
+.PHONY: yardim help build test dev check windows kurulum guncelleme yayinla yayin-anahtari mode syso bindings frontend \
 	build-linux build-windows build-macos test-linux test-windows test-macos vet-windows test-frontend \
 	dev-linux dev-windows dev-macos dev-run dev-teacher dev-student dev-pair $(WORDS)
 
@@ -68,6 +68,7 @@ yardim help:
 	@echo "make check                  test + windows + kurulum"
 	@echo "make yayin-anahtari         güncellemeleri imzalayan anahtarı bir kez oluşturur"
 	@echo "make guncelleme             imzalı güncelleme dosyası bin/guncelleme/Sinif-<sürüm>.sinifguncelleme"
+	@echo "make yayinla NOT=\"…\"       güncellemeyi GitHub Release olarak yayınlar (gh gerekir)"
 	@echo "make dev-teacher            derlenmiş deneme programı: öğretmen"
 	@echo "make dev-student PC=pc2     derlenmiş deneme programı: öğrenci"
 	@echo "make dev-pair PC=pc2        derlenmiş deneme programı: eşleştirme penceresi"
@@ -236,6 +237,15 @@ guncelleme: frontend mode syso
 	@[ -n "$(RELEASE_PUB)" ] || { echo "build/yayin.pub yok: güncellenen program sonraki güncellemeyi alamazdı."; exit 1; }
 	$(call SETUP,bin/guncelleme,hayir)
 	go run ./cmd/release paketle -key "$(RELEASE_KEY)" -version $(VERSION) -mode $(BUILD_MODE) -in bin/guncelleme/SinifKurulum.exe -out bin/guncelleme/Sinif-$(VERSION).sinifguncelleme
-	rm -f bin/guncelleme/SinifKurulum.exe
+
+# Güncellemeyi ve WebView2'siz kurulum dosyasını GitHub Release olarak yayınlar;
+# öğretmen programları açılışta onu bulur. make yayinla NOT="ne değişti"
+yayinla:
+	@[ "$(BUILD_MODE)" = production ] || { echo "GitHub'a yalnızca production sürüm yüklenir (.env'deki BUILD_MODE=$(BUILD_MODE))."; exit 1; }
+	@[ -n "$(NOT)" ] || { echo 'Sürüm notu gerekli: make yayinla NOT="ne değişti"'; exit 1; }
+	@command -v gh >/dev/null || { echo "gh (GitHub CLI) yok."; exit 1; }
+	@! gh release view v$(VERSION) >/dev/null 2>&1 || { echo "v$(VERSION) zaten yayında."; exit 1; }
+	$(MAKE) guncelleme
+	gh release create v$(VERSION) bin/guncelleme/Sinif-$(VERSION).sinifguncelleme bin/guncelleme/SinifKurulum.exe --title "Sınıf $(VERSION)" --notes "$(NOT)"
 
 check: test build-windows kurulum

@@ -94,17 +94,34 @@ Sessiz kurulumdan sonra öğrenci bilgisayarı öğretmenin listesinde görünü
 
 Yeni `SinifKurulum.exe` dosyasını çalıştırıp güncellemeyi seçin. Rol, kimlik, eşleşmeler ve cihaz listesi korunur. Açık program kapatılır, bu yüzden ders sırasında güncellemeyin.
 
-0.9.4 ve önceki sürümler uzaktan güncellenemez: her bilgisayarı bir kez bu yolla 0.10'a geçirin. Sonraki güncellemeler uzaktan yapılabilir.
+0.9.4 ve önceki sürümler uzaktan güncellenemez: her bilgisayarı bir kez bu yolla 0.10'a geçirin. Sonraki güncellemeler uzaktan yapılabilir. 0.10 GitHub'a bakmaz: öğretmen bilgisayarını bir kez **Güncelleme dosyası seç…** ile 0.11'e geçirin.
 
 ## Uzaktan güncelleme
 
 Güncelleme, programı geliştirenin imzaladığı tek bir `.sinifguncelleme` dosyasıdır. Program yalnızca kendi anahtarıyla imzalanmış ve kendisinden yeni bir sürümü kabul eder.
 
+### GitHub'dan
+
+Öğretmen programı her açılışta GitHub'daki son sürüme bakar. Yeni sürüm varsa **Yeni sürüm var** penceresi çıkar:
+
+- **Güncelle** dosyayı indirir, imzasını denetler ve kurar. Yönetici izni sorulmaz. Program kapanır ve kurulum bitince yeni sürümle kendiliğinden açılır.
+- **Sonra** pencereyi kapatır. Yeni sürüm **Bilgi**'de kalır, oradan da kurulabilir.
+
+**Bilgi**'deki **Otomatik güncelleme** açıksa pencere çıkmaz: yeni sürüm açılışta sormadan indirilip kurulur. Bu ayar bilgisayardaki bütün Windows hesapları için geçerlidir, başlangıçta kapalıdır. Ders, yayın, kilit veya dosya gönderimi sürerken kurulum başlamaz.
+
+Öğrenciler internete çıkmaz. Öğretmen bilgisayarı yeni sürümle açıldığında öğrenciler güncellemeyi ondan, yerel ağdan alır.
+
+Programın internete çıktığı tek yer budur. GitHub'a yalnızca programın sürümü gider; öğrenci, cihaz veya kullanıcı bilgisi gitmez. GitHub okulun IP adresini görür. Okulun güvenlik duvarı `api.github.com`, `github.com` ve `objects.githubusercontent.com` adreslerine HTTPS ile izin vermelidir. Program Windows'un vekil sunucu (proxy) ayarını okumaz; okul internete vekil sunucuyla çıkıyorsa `HTTPS_PROXY` ortam değişkeni gerekir, yoksa güncelleme elle yapılır. İnternet yoksa program hiçbir şey söylemez.
+
+Taşınabilir `Ogretmen.exe` yeni sürümü yalnızca haber verir ve indirileceği adresi gösterir.
+
+### Dosyayla
+
 Öğretmen bilgisayarında:
 
 1. Üstteki araç çubuğunda **Bilgi**'ye basın.
 2. **Güncelleme dosyası seç…** ile dosyayı seçin.
-3. Dosya bu bilgisayardan yeniyse **Bu bilgisayarı güncelle**'ye basın. Windows yönetici izni sorar; kurulum bitince programı yeniden açın.
+3. Dosya bu bilgisayardan yeniyse **Bu bilgisayarı güncelle**'ye basın. Program kapanır ve yeni sürümle kendiliğinden açılır. 0.10'dan geçerken Windows yönetici izni sorar ve programı yeniden elle açmanız gerekir.
 4. Program yeni sürümle açıldığında seçtiğiniz dosya hazırdır. Eski sürümdeki öğrenciler bağlandıklarında güncellemeyi kendiliğinden alır; o sırada bağlı olanlar için **Öğrencileri güncelle**'ye basın.
 
 Ders, yayın, kilit veya dosya gönderimi sürerken öğrenciler güncellenmez. Öğrenci kartında güncellemenin yüzdesi, sonra "Güncelleme kuruluyor" görünür; öğrenci programı birkaç saniye kapanıp yeni sürümle açılır. Başarısız olursa kartta nedeni yazar ve program kendiliğinden yeniden denemez: **Öğrencileri güncelle** yeniden dener.

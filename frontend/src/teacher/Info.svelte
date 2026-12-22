@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Service } from "../../bindings/derslik/internal/teacher";
+  import { OnlinePhase, Service } from "../../bindings/derslik/internal/teacher";
   import Dialog from "../shared/Dialog.svelte";
   import type { Classroom } from "./classroom.svelte";
   import { newer, studentSummary } from "./info";
@@ -7,6 +7,11 @@
   let { room, onclose }: { room: Classroom; onclose: () => void } = $props();
 
   const view = $derived(room.update);
+  const online = $derived(room.online);
+  // A newer version from GitHub that can be installed from here.
+  const fromGitHub = $derived(
+    !!online && !online.portable && (online.phase === OnlinePhase.OnlineAvailable || online.phase === OnlinePhase.OnlineFailed),
+  );
   // The file can be handed out only at this computer's own version.
   const canHandOut = $derived(!!view && view.package === view.own);
   const old = $derived(
@@ -33,18 +38,35 @@
     <section>
       <h3>Bu bilgisayar</h3>
       <p class="version">Sürüm {view.own}</p>
-      {#if view.canInstall}
+      {#if online?.phase === OnlinePhase.OnlineInstalling || installing}
+        <p>Program kapanıp yeniden açılacak.</p>
+      {:else if online?.phase === OnlinePhase.OnlineDownloading}
+        <p class="new">Yeni sürüm indiriliyor: {online.latest} (%{online.percent})</p>
+      {:else if fromGitHub && online}
+        <p class="new">Yeni sürüm var: {online.latest}</p>
+        {#if online.error}<p class="error" role="alert">{online.error}</p>{/if}
+        <button class="primary" onclick={() => act(() => Service.InstallOnline())} disabled={busy}>Güncelle</button>
+        <p class="soft">Program kapanıp yeni sürümle yeniden açılacak.</p>
+      {:else if view.canInstall}
         <p class="new">Yeni sürüm hazır: {view.package}</p>
-        {#if installing}
-          <p>Kurulum bitince programı yeniden açın.</p>
-        {:else}
-          <button class="primary" onclick={install} disabled={busy}>Bu bilgisayarı güncelle</button>
-          <p class="soft">Kurulum bitince programı yeniden açın.</p>
-        {/if}
+        <button class="primary" onclick={install} disabled={busy}>Bu bilgisayarı güncelle</button>
+        <p class="soft">Program kapanıp yeni sürümle yeniden açılacak.</p>
       {:else if view.portable}
         <p class="soft">Taşınabilir sürüm kendini güncellemez. Yeni Ogretmen.exe dosyasını kullanın.</p>
+        {#if online?.latest}<p class="soft">Yeni sürüm {online.latest}: {online.page}</p>{/if}
       {:else}
         <p class="current">Güncel</p>
+      {/if}
+      {#if online?.lastFailure}
+        <p class="error">Son güncelleme başarısız: {online.lastFailure}</p>
+      {/if}
+      {#if online && !online.portable}
+        <label class="switch">
+          <input type="checkbox" role="switch" checked={online.auto} disabled={busy}
+            onchange={(e) => act(() => Service.SetAutoUpdate(e.currentTarget.checked))} />
+          Otomatik güncelleme
+        </label>
+        <p class="soft">Yeni sürüm açılışta sormadan kurulur.</p>
       {/if}
     </section>
 
@@ -80,5 +102,7 @@
   .soft { font-size: 0.85rem; color: var(--ink-soft); }
   section > button { margin-top: 0.5rem; }
   .actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 0.5rem; margin-top: 0.75rem; }
+  .switch { display: flex; align-items: center; gap: 0.5rem; margin-top: 0.9rem; font-weight: 600; }
+  .switch input { width: 1.1rem; height: 1.1rem; }
   .close { display: flex; justify-content: flex-end; margin-top: 1rem; }
 </style>

@@ -1,19 +1,30 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import { Broadcast } from "../../bindings/derslik/internal/teacher";
+  import { Broadcast, OnlinePhase } from "../../bindings/derslik/internal/teacher";
   import { Classroom } from "./classroom.svelte";
   import Enlarged from "./Enlarged.svelte";
   import Board from "./Board.svelte";
   import Lab from "./Lab.svelte";
   import Login from "./Login.svelte";
   import OnAir from "./OnAir.svelte";
+  import UpdatePrompt from "./UpdatePrompt.svelte";
+  import { showPrompt } from "./info";
 
   const room = new Classroom();
   const enlarged = $derived(room.state?.devices.find((d) => d.id === room.state?.enlarged));
   const online = $derived(room.state?.devices.filter((d) => d.status !== "offline" && d.status !== "update").length ?? 0);
   let boardOpen = $state(false);
+  // "Sonra" hides the new-version window until the program opens again.
+  let dismissed = $state(false);
   onMount(() => room.connect());
 </script>
+
+{#if room.online?.phase === OnlinePhase.OnlineInstalling}
+  <p class="updating" role="status">Güncelleniyor, program yeniden açılacak.</p>
+{/if}
+{#if room.online && showPrompt(room.online, dismissed)}
+  <UpdatePrompt {room} view={room.online} onclose={() => (dismissed = true)} />
+{/if}
 
 {#if room.state?.phase === "open"}
   <div class="open">
@@ -43,4 +54,5 @@
   .open { height: 100vh; display: flex; flex-direction: column; }
   main { flex: 1; min-height: 0; }
   p { padding: 2rem; }
+  .updating { margin: 0; padding: 0.6rem 1.5rem; background: #f6ecc8; font-weight: 600; }
 </style>

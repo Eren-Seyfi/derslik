@@ -42,3 +42,12 @@ export function tileUpdate(u: { state: string; percent: number; reason: string }
   }
   return "";
 }
+
+/**
+ * Whether the window about a new version from GitHub is up: until the teacher
+ * dismisses it, and never when it installs by itself.
+ */
+export function showPrompt(view: { phase: string; auto: boolean } | undefined, dismissed: boolean): boolean {
+  if (!view || dismissed || view.auto) return false;
+  return view.phase === "available" || view.phase === "downloading" || view.phase === "failed";
+}

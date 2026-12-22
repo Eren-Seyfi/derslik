@@ -63,6 +63,10 @@ func main() {
 		fail(args, err, exitFailed)
 	}
 	writeResult(args, nil)
+	// After the result, so that the program opened again finds it.
+	if args.Reopen && s.Installed().Role == config.RoleTeacher {
+		s.Reopen()
+	}
 }
 
 // writeResult tells the update task's student program how it went.
