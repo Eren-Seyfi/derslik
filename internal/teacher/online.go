@@ -41,7 +41,20 @@ type OnlineView struct {
 	Portable    bool        `json:"portable"`    // only tells; Page is where to get it
 	Page        string      `json:"page"`        //
 	LastFailure string      `json:"lastFailure"` // why setup failed the last time
+
+	// Times are Unix milliseconds, 0 when there is none.
+	Checks       bool   `json:"checks"`       // this program asks GitHub
+	CheckedAt    int64  `json:"checkedAt"`    // the last time it asked
+	NextCheck    int64  `json:"nextCheck"`    // when it asks again
+	CheckError   string `json:"checkError"`   // why the last time failed
+	UpdatedAt    int64  `json:"updatedAt"`    // when this program was installed or updated
+	Notes        string `json:"notes"`        // release notes of NotesVersion, plain text
+	NotesVersion string `json:"notesVersion"` //
 }
+
+// checkFailed is all the window says when GitHub cannot be asked; the reason
+// goes to the log.
+const checkFailed = "GitHub'a ulaşılamadı"
 
 // onlineState is guarded by Service.omu.
 type onlineState struct {
@@ -49,6 +62,10 @@ type onlineState struct {
 	latest  online.Latest
 	percent int
 	err     string
+
+	checkedAt           time.Time
+	checkErr            string
+	notes, notesVersion string
 }
 
 func (s *Service) setOnline(f func(*onlineState)) {
@@ -67,8 +84,33 @@ func (s *Service) OnlineView() OnlineView {
 		Auto: loadSettings(s.cfg.Dir).AutoUpdate, Portable: s.cfg.Portable, LastFailure: lastFailure(s.cfg.UpdateResult, config.Version)}
 	if s.cfg.Releases != nil {
 		v.Page = s.cfg.Releases.Page()
+		v.Checks = true
+	}
+	if !o.checkedAt.IsZero() {
+		v.CheckedAt = o.checkedAt.UnixMilli()
+		v.NextCheck = o.checkedAt.Add(s.checkEvery).UnixMilli()
+	}
+	v.CheckError, v.Notes, v.NotesVersion = o.checkErr, o.notes, o.notesVersion
+	if t := updatedAt(s.cfg.UpdateResult, config.Version, s.cfg.ProgramFile); !t.IsZero() {
+		v.UpdatedAt = t.UnixMilli()
 	}
 	return v
+}
+
+// updatedAt is when this program got to version own: the time setup wrote in
+// result if it installed own without an error, else the time of the program
+// file, else zero.
+func updatedAt(result, own, program string) time.Time {
+	var o protocol.UpdateOutcome
+	if result != "" && config.ReadJSON(result, &o) == nil && o.Version == own && o.Error == "" && !o.At.IsZero() {
+		return o.At
+	}
+	if program != "" {
+		if fi, err := os.Stat(program); err == nil {
+			return fi.ModTime()
+		}
+	}
+	return time.Time{}
 }
 
 // SetAutoUpdate decides whether a new version installs at start-up without
@@ -79,26 +121,68 @@ func (s *Service) SetAutoUpdate(on bool) error {
 	return err
 }
 
-// CheckOnline asks GitHub for a newer version, once when the program starts.
-// Without the internet it says nothing.
+// RunChecks asks GitHub for a newer version when the program starts and then
+// every checkEvery, until the program closes. Without the internet it only
+// notes the time and that it failed.
 //
 //wails:ignore
-func (s *Service) CheckOnline() {
+func (s *Service) RunChecks() {
+	s.checkOnline(true)
+	t := time.NewTicker(s.checkEvery)
+	defer t.Stop()
+	for {
+		select {
+		case <-s.ctx.Done():
+			return
+		case <-t.C:
+			s.checkOnline(false)
+		}
+	}
+}
+
+// checkOnline asks GitHub once. Only the check at start installs by itself: a
+// later one would close the program in the middle of a lesson. While an update
+// downloads or installs, nothing is asked.
+func (s *Service) checkOnline(atStart bool) {
 	if s.cfg.Releases == nil {
 		return
 	}
-	l, err := s.cfg.Releases.Latest(s.ctx)
-	if err != nil {
-		s.cfg.Log.Info("GitHub'da yeni sürüme bakılamadı", "hata", err)
+	s.omu.Lock()
+	p := s.online.phase
+	s.omu.Unlock()
+	if p == OnlineDownloading || p == OnlineInstalling {
 		return
 	}
-	if !release.Newer(l.Version, config.Version) {
-		s.setOnline(func(o *onlineState) { *o = onlineState{} })
+	l, err := s.cfg.Releases.Latest(s.ctx)
+	now := s.now()
+	if err != nil {
+		s.cfg.Log.Info("GitHub'da yeni sürüme bakılamadı", "hata", err)
+		s.setOnline(func(o *onlineState) { o.checkedAt, o.checkErr = now, checkFailed })
+		return
+	}
+	newer := release.Newer(l.Version, config.Version)
+	start := false
+	s.setOnline(func(o *onlineState) {
+		o.checkedAt, o.checkErr, o.notes, o.notesVersion = now, "", l.Notes, l.Version
+		switch {
+		case o.phase == OnlineDownloading || o.phase == OnlineInstalling:
+			// started meanwhile
+		case !newer:
+			if o.phase != OnlineFailed {
+				o.phase, o.latest, o.percent, o.err = OnlineNone, online.Latest{}, 0, ""
+			}
+		case o.phase == OnlineFailed && o.latest.Version == l.Version:
+			o.latest = l
+		default:
+			o.phase, o.latest, o.percent, o.err = OnlineAvailable, l, 0, ""
+			start = true
+		}
+	})
+	if !start {
 		return
 	}
 	s.cfg.Log.Info("GitHub'da yeni sürüm var", "sürüm", l.Version)
-	s.setOnline(func(o *onlineState) { *o = onlineState{phase: OnlineAvailable, latest: l} })
-	if loadSettings(s.cfg.Dir).AutoUpdate && !s.cfg.Portable {
+	if atStart && loadSettings(s.cfg.Dir).AutoUpdate && !s.cfg.Portable {
 		if err := s.installOnline(false); err != nil {
 			s.cfg.Log.Warn("otomatik güncelleme kurulamadı", "hata", err)
 		}
@@ -111,7 +195,7 @@ func (s *Service) InstallOnline() error { return s.installOnline(true) }
 
 func (s *Service) installOnline(interactive bool) error {
 	if s.cfg.Portable {
-		return errors.New("Taşınabilir sürüm kendini güncellemez. Yeni Ogretmen.exe dosyasını indirin.")
+		return errors.New("Taşınabilir sürüm kendini güncellemez. Yeni Sinif-Ogretmen dosyasını indirin.")
 	}
 	s.omu.Lock()
 	o := s.online

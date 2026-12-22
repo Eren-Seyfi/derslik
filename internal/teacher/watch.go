@@ -11,8 +11,8 @@ import (
 )
 
 var (
-	errTaskIdle  = errors.New("Güncelleme görevi çalışmadı. Bilgisayarı yeniden başlatıp yeniden deneyin ya da SinifKurulum.exe'yi elle çalıştırın.")
-	errSetupSlow = errors.New("Kurulum bitmedi. Program kapanmadıysa SinifKurulum.exe'yi elle çalıştırın.")
+	errTaskIdle  = errors.New("Güncelleme görevi çalışmadı. Bilgisayarı yeniden başlatıp yeniden deneyin ya da Sinif-Kurulum dosyasını elle çalıştırın.")
+	errSetupSlow = errors.New("Kurulum bitmedi. Program kapanmadıysa Sinif-Kurulum dosyasını elle çalıştırın.")
 )
 
 // watchTask follows the update task after it was started at since. The task

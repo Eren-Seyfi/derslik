@@ -4,30 +4,30 @@ Okul laboratuvarı için yerel ağda çalışan sınıf yönetimi. Geliştirme L
 
 **Durum:** Beş aşama ve sonrasındaki değişiklikler (kodsuz eşleştirme, kırmızı imleç, kendiliğinden ayarlanan yayın kalitesi, klavye ve fare kilidi, dosya gönderme, beyaz tahta, hatırlanan öğretmen parolası, toplu bağlanma, uzaktan güncelleme, GitHub'dan güncelleme; sürüm 0.11.1) kodlandı. Aşama 4, 5, 0.6–0.11 gerçek Windows'ta henüz denenmedi.
 
-Ayrıntılar: `docs/superpowers/specs/2026-12-16-asama-1-design.md` (en üstteki "Yapılan hali" bölümü önceliklidir), `docs/superpowers/specs/2026-12-16-asama-3-notlar.md`, `docs/superpowers/specs/2026-12-16-asama-4-notlar.md`, `docs/superpowers/specs/2026-12-16-asama-5-notlar.md`, `docs/superpowers/specs/2026-12-19-0.6-notlar.md` (eşleştirme bunlardan sonra değişti, en günceli bu), `docs/superpowers/specs/2026-12-19-0.7-notlar.md` (kilit), `docs/superpowers/specs/2026-12-19-0.8-notlar.md` (dosya gönderme), `docs/superpowers/specs/2026-12-19-0.9-notlar.md` (beyaz tahta), `docs/superpowers/specs/2026-12-22-0.10-notlar.md` (uzaktan güncelleme), `docs/superpowers/specs/2026-12-22-0.11-notlar.md` (GitHub'dan güncelleme). Kullanıcı belgesi: `docs/kurulum.md`.
+Ayrıntılar: `docs/superpowers/specs/2026-12-16-asama-1-design.md` (en üstteki "Yapılan hali" bölümü önceliklidir), `docs/superpowers/specs/2026-12-16-asama-3-notlar.md`, `docs/superpowers/specs/2026-12-16-asama-4-notlar.md`, `docs/superpowers/specs/2026-12-16-asama-5-notlar.md`, `docs/superpowers/specs/2026-12-19-0.6-notlar.md` (eşleştirme bunlardan sonra değişti, en günceli bu), `docs/superpowers/specs/2026-12-19-0.7-notlar.md` (kilit), `docs/superpowers/specs/2026-12-19-0.8-notlar.md` (dosya gönderme), `docs/superpowers/specs/2026-12-19-0.9-notlar.md` (beyaz tahta), `docs/superpowers/specs/2026-12-22-0.10-notlar.md` (uzaktan güncelleme), `docs/superpowers/specs/2026-12-22-0.11-notlar.md` (GitHub'dan güncelleme), `docs/superpowers/specs/2026-12-22-bilgi-ve-dagitim-notlar.md` (kontrol zamanları, sürüm notları, dosya adları). Kullanıcı belgesi: `docs/kurulum.md`.
 
 ## Komutlar
 
 ```
 make build|test|dev [linux] [windows] [macos]   boşluk veya virgülle birden çok platform
-make dev                  arayüz + Linux geliştirme programı (bin/sinif-dev), açmadan
+make dev                  arayüz + Linux deneme programı (bin/Sinif-<v>-linux-<mimari>-deneme), açmadan
 make dev linux            derler, öğretmen ve öğrenciyi birlikte açar
 make dev-teacher          öğretmen, veriler .devdata/ogretmen
 make dev-pair PC=pc1      eşleştirme ekranı
 make dev-student PC=pc1   öğrenci
 make test                 go vet + go test -race + arayüz testleri (CGO yalnızca burada ve Linux programında)
 make test windows         Windows testleri Wine'da (.devdata/wine), yaklaşık 2,5 dakika
-make windows              CGO'suz, kurulumsuz bin/Ogretmen.exe ve bin/Ogrenci.exe (bin/ altında başka exe kalmaz)
-make kurulum              kurulum dosyası bin/kurulum/SinifKurulum.exe
-make check                test + windows + kurulum
+make build windows        bin/Sinif-{Ogretmen,Ogrenci,Kurulum}-<v>-windows-amd64.exe, CGO'suz; eski adlar silinir
+make windows | kurulum    yalnızca iki taşınabilir dosya | yalnızca kurulum dosyası
+make check                test + build windows
 make yayin-anahtari       güncellemeleri imzalayan anahtar (bir kez; ~/.config/sinif/yayin-anahtari, build/yayin.pub)
-make yayinla NOT="…"      imzalı güncellemeyi ve kurulumu GitHub Release yapar (production, gh)
-make guncelleme           imzalı bin/guncelleme/Sinif-<sürüm>.sinifguncelleme
+make yayinla NOT="…"      GitHub Release: güncelleme, WebView2'siz kurulum, iki taşınabilir dosya (production, gh)
+make guncelleme           imzalı bin/guncelleme/Sinif-<sürüm>.sinifguncelleme (adı donmuş) ve WebView2'siz kurulum
 ```
 
-`build`, `test` ve `dev`'den sonraki kelimeler platformdur, hedef değil. `make dev windows` hep `development` kipinde `bin/gelistirme/` altına derler. macOS programı (`bin/macos/`) Wails'in deneysel `purego` arka ucuyla Linux'ta derlenir, Mac'te hiç denenmedi. Linux ve macOS derlemeleri yalnızca deneme içindir, hep `sinifdev` etiketlidir. Wine dosya sahibini saklamadığı için `TestRemovedStudentIsRejected` orada atlanır.
+`build`, `test` ve `dev`'den sonraki kelimeler platformdur, hedef değil. `make dev windows` hep `development` kipinde `bin/gelistirme/` altına derler. macOS programı (`bin/Sinif-<v>-macos-<mimari>-deneme`) Wails'in deneysel `purego` arka ucuyla Linux'ta derlenir, Mac'te hiç denenmedi. Linux ve macOS derlemeleri yalnızca deneme içindir, hep `sinifdev` etiketlidir, GitHub'a konmaz. Güncellemenin içindeki kurulumun adı `SinifKurulum.exe` kalır (`setup.InstallerName`). Wine dosya sahibini saklamadığı için `TestRemovedStudentIsRejected` orada atlanır.
 
-Windows derlemelerinin kipi `.env`'deki `BUILD_MODE`'dur (`production` varsayılan, `development`; örnek `.env.example`, `.env` repoya girmez). `development` öğrenci simgesinin menüsüne "Kapat" ekler ve öğretmen programı `config.DevPassword`'ü ("gelistirme") kendisi girer, giriş ekranında gösterir (`ServerConfig.DevPassword`, `Service.DevLogin`); yollar aynıdır. Öğretmen paketi kipi bilmez, parolayı kabuk verir. Okullara dağıtılan derleme `production` olmalı. `--role`, `--data-dir`, sahte ekran ve loopback yalnızca `sinifdev` etiketinde açıktır. `server` etiketi yalnızca tarayıcıda denemek içindir; bu kipte Wails `ApplicationStarted` göndermez (`internal/shell/started_server.go`). WebView2'nin çevrimdışı kurulumu `build/webview2/MicrosoftEdgeWebView2RuntimeInstallerX64.exe` olarak elle konur, repoya girmez; yoksa `make kurulum` uyarır.
+Windows derlemelerinin kipi `.env`'deki `BUILD_MODE`'dur (`production` varsayılan, `development`; örnek `.env.example`, `.env` repoya girmez). `development` öğrenci simgesinin menüsüne "Kapat" ekler ve öğretmen programı `config.DevPassword`'ü ("gelistirme") kendisi girer, giriş ekranında gösterir (`ServerConfig.DevPassword`, `Service.DevLogin`); yollar aynıdır. Öğretmen paketi kipi bilmez, parolayı kabuk verir. Okullara dağıtılan derleme `production` olmalı. `--role`, `--data-dir`, sahte ekran ve loopback yalnızca `sinifdev` etiketinde açıktır. `server` etiketi yalnızca tarayıcıda denemek içindir; bu kipte Wails `ApplicationStarted` göndermez (`internal/shell/started_server.go`). WebView2'nin çevrimdışı kurulumu `build/webview2/MicrosoftEdgeWebView2RuntimeInstallerX64.exe` olarak elle konur, repoya girmez; yoksa kurulum derlenirken uyarılır.
 
 ## Kurallar
 
@@ -39,7 +39,7 @@ Windows derlemelerinin kipi `.env`'deki `BUILD_MODE`'dur (`production` varsayıl
 - Kilit uyarısı çizildiğini bildirmeden girdi tutulmaz (`LockPage.Shown`). Tuş ve düğme bırakmaları kilitte de geçer; öğretmenin gönderdiği girdi yalnızca kontrol sürerken geçer. Kilit; açma, ders sonu, program kapanışı ve bağlantı kopmasıyla biter. Yayın sürerken ekran kilidi şerit olur.
 - Kontrol hangi yoldan biterse bitsin öğretmen girdisinin kilitten geçişi kaldırılır (`AllowTeacher(false)`).
 - Tek istisna güncellemedir: öğrenci, öğretmenin gönderdiği `.sinifguncelleme` dosyasını yayın anahtarıyla doğrulayıp `student\gelen-guncelleme`'ye koyar; yalnızca `SinifGuncelle` görevi (SYSTEM) onu yönetici klasörüne (`guncelleme`) kopyalar, kopyayı `release.Verify` ve `release.Check` (daha yeni sürüm, aynı kip) ile yeniden denetler ve içindeki `SinifKurulum.exe /S /RESULT=` çalıştırır (`setup.Stage`). Öğrencinin kendisi hiçbir dosyayı çalıştırmaz. Taşınabilir sürüm güncelleme almaz. Öğretmen de kendini aynı görevle kurar (`teacher\gelen-guncelleme`, sonuç `ProgramData\Sinif\son-guncelleme.json`); kurulum `/AC` ile `SinifAc` görevini (Users, en düşük yetki) çalıştırıp programı yeniden açar. Otomatik kip ve görev hatası UAC açmaz; UAC yedeği yalnızca düğmeyle.
-- Tek internet bağlantısı: öğretmen programı açılışta `config.UpdateRepo`'nun son GitHub Release'ine HTTPS ile bakar ve dosyayı indirir (`internal/online`, `teacher/online.go`). İstekte sürüm dışında bilgi yok; öğrenci internete çıkmaz. İndirilen dosya yalnızca yayın anahtarıyla doğrulanıp başlıktaki sürüm varlık adıyla aynıysa saklanır. `sinifdev` bakmaz. **Otomatik güncelleme** `teacher\ayarlar.json`'dadır, kapalı başlar.
+- Tek internet bağlantısı: öğretmen programı açılışta ve 6 saatte bir (`RunChecks`) `config.UpdateRepo`'nun son GitHub Release'ine HTTPS ile bakar ve dosyayı indirir; açıkken bulunan sürüm yalnızca haber verilir, otomatik kurulum yalnızca açılışta. Sürüm notu en çok 8 KiB, arayüzde düz metin (`internal/online`, `teacher/online.go`). İstekte sürüm dışında bilgi yok; öğrenci internete çıkmaz. İndirilen dosya yalnızca yayın anahtarıyla doğrulanıp başlıktaki sürüm varlık adıyla aynıysa saklanır. `sinifdev` bakmaz. **Otomatik güncelleme** `teacher\ayarlar.json`'dadır, kapalı başlar.
 - Güncelleme mesajları (`UpdateOffer`, `UpdateChunk`, `UpdateEnd`, `UpdateCancel`, `UpdateRequest`, `UpdateResult`) ve `Hello`/`Welcome` dondurulmuştur: başka protokoldeki öğrenci yalnızca güncellenebilir (`serveUpdateOnly`, `updateOnly`). Ders, yayın, kilit veya dosya gönderimi sürerken güncelleme gönderilmez. Öğretmen yalnızca kendi sürümündeki dosyayı dağıtır; öğrencinin bildirdiği başarısızlıktan sonra kendiliğinden yeniden denemez. Welcome yazılmadan güncelleme gönderilmez (`session.welcomed`).
 - Gelen dosyalar yalnızca öğrencinin `Belgeler\Sınıf` klasörüne, önce `.gelen-…` geçici klasörüne `os.Root` ile ve `O_EXCL` ile yazılır, eksiksizse taşınır. Hiçbir dosya açılmaz, çalıştırılmaz. Yol `protocol.ValidPath` ile Windows kurallarına göre denetlenir. Dosya yalnızca öğretmenden öğrenciye gider.
 - Dosya gönderimi oturumun context'iyle yazılır; durdurma parçalar arasında denetlenir.

@@ -24,12 +24,22 @@ KEY_FLAG    := -X derslik/internal/release.PublicKey=$(RELEASE_PUB)
 VERSION     := $(shell sed -n 's/^var Version = "\(.*\)"/\1/p' internal/config/config.go)
 MODE_FLAG = -X derslik/internal/config.BuildMode=$(BUILD_MODE) $(KEY_FLAG)
 
+# Dosya adları: Sinif-<Rol>-<sürüm>-<işletim sistemi>-<mimari>. Linux ve macOS
+# programları yalnızca denemedir ve adlarında bunu söyler.
+WIN_NAME    = $(VERSION)-windows-amd64.exe
+TEACHER_EXE = Sinif-Ogretmen-$(WIN_NAME)
+STUDENT_EXE = Sinif-Ogrenci-$(WIN_NAME)
+SETUP_EXE   = Sinif-Kurulum-$(WIN_NAME)
+LINUX_BIN   = bin/Sinif-$(VERSION)-linux-$(ARCH)-deneme
+MACOS_BIN   = bin/Sinif-$(VERSION)-macos-$(1)-deneme
+
 # Bu bilgisayar ve burada çalışan deneme programı.
 HOST := $(if $(filter Darwin,$(shell uname -s)),macos,linux)
+ARCH := $(shell go env GOARCH)
 ifeq ($(HOST),macos)
-DEV_BIN := bin/macos/sinif-dev-$(if $(filter arm64,$(shell uname -m)),arm64,amd64)
+DEV_BIN = $(call MACOS_BIN,$(if $(filter arm64,$(shell uname -m)),arm64,amd64))
 else
-DEV_BIN := bin/sinif-dev
+DEV_BIN = $(LINUX_BIN)
 endif
 
 # "make build linux" make için iki hedeftir. İlk kelime build, test veya dev ise
@@ -46,7 +56,7 @@ endif
 
 .DEFAULT_GOAL := yardim
 .NOTPARALLEL:
-.PHONY: yardim help build test dev check windows kurulum guncelleme yayinla yayin-anahtari mode syso bindings frontend \
+.PHONY: yardim help build test dev check windows kurulum portable-windows setup-windows guncelleme yayinla yayin-anahtari mode syso bindings frontend \
 	build-linux build-windows build-macos test-linux test-windows test-macos vet-windows test-frontend \
 	dev-linux dev-windows dev-macos dev-run dev-teacher dev-student dev-pair $(WORDS)
 
@@ -54,8 +64,8 @@ ifneq ($(WORDS),)
 $(WORDS):
 	@:
 else
-# bin/ altında yalnızca kurulumsuz çalışan iki dosya kalır.
-windows: build-windows
+windows: portable-windows
+kurulum: setup-windows
 endif
 
 yardim help:
@@ -63,9 +73,13 @@ yardim help:
 	@echo "make test  [linux] [windows] [macos]   sınar (platformsuz: bu bilgisayar + Windows kod denetimi)"
 	@echo "make dev   [linux] [windows] [macos]   deneme programını derler ve açar (platformsuz: yalnızca derler)"
 	@echo
-	@echo "make windows                kurulumsuz bin/Ogretmen.exe ve bin/Ogrenci.exe"
-	@echo "make kurulum                kurulum dosyası bin/kurulum/SinifKurulum.exe"
-	@echo "make check                  test + windows + kurulum"
+	@echo "make build windows          bin/ altında üç dosya: taşınabilir öğretmen ve öğrenci, kurulum"
+	@echo "                              $(TEACHER_EXE)"
+	@echo "                              $(STUDENT_EXE)"
+	@echo "                              $(SETUP_EXE)"
+	@echo "make windows                yalnızca iki taşınabilir dosya"
+	@echo "make kurulum                yalnızca kurulum dosyası"
+	@echo "make check                  test + build windows"
 	@echo "make yayin-anahtari         güncellemeleri imzalayan anahtarı bir kez oluşturur"
 	@echo "make guncelleme             imzalı güncelleme dosyası bin/guncelleme/Sinif-<sürüm>.sinifguncelleme"
 	@echo "make yayinla NOT=\"…\"       güncellemeyi GitHub Release olarak yayınlar (gh gerekir)"
@@ -101,7 +115,7 @@ GO_WINDOWS = CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -tags pr
 # Kurulumsuz çalışan kopya: rol dosyanın içindedir.
 GO_PORTABLE = CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -tags production -ldflags "-s -w -H windowsgui $(MODE_FLAG) -X derslik/internal/config.PortableRole=$(1)"
 # Wails'in macOS'taki cgo'suz (purego, deneysel) arka ucu: Linux'ta da derlenir.
-GO_MACOS = CGO_ENABLED=0 GOOS=darwin GOARCH=$(1) go build -tags $(DEV_TAGS),purego -ldflags "$(KEY_FLAG)" -o bin/macos/sinif-dev-$(1) .
+GO_MACOS = CGO_ENABLED=0 GOOS=darwin GOARCH=$(1) go build -tags $(DEV_TAGS),purego -ldflags "$(KEY_FLAG)" -o $(call MACOS_BIN,$(1)) .
 
 build: $(or $(PLATFORMS:%=build-%),build-windows)
 
@@ -109,14 +123,27 @@ build-linux: frontend
 ifneq ($(HOST),linux)
 	$(error Linux programı yalnızca Linux'ta derlenir (GTK ve WebKitGTK gerekir))
 endif
-	go build -tags $(DEV_TAGS) -ldflags "$(KEY_FLAG)" -o bin/sinif-dev .
+	rm -f bin/sinif-dev bin/Sinif-*-linux-*-deneme
+	go build -tags $(DEV_TAGS) -ldflags "$(KEY_FLAG)" -o $(LINUX_BIN) .
 
-build-windows: frontend mode syso
-	rm -f bin/*.exe
-	$(call GO_PORTABLE,teacher) -o bin/Ogretmen.exe .
-	$(call GO_PORTABLE,student) -o bin/Ogrenci.exe .
+# Okullara giden üç dosya birlikte. Eski adlı dosyalar kalmaz.
+build-windows: portable-windows setup-windows
+
+portable-windows: frontend mode syso
+	rm -f bin/Ogretmen.exe bin/Ogrenci.exe bin/Sinif-Ogretmen-*.exe bin/Sinif-Ogrenci-*.exe
+	$(call GO_PORTABLE,teacher) -o bin/$(TEACHER_EXE) .
+	$(call GO_PORTABLE,student) -o bin/$(STUDENT_EXE) .
+
+setup-windows: frontend mode syso
+	rm -rf bin/kurulum
+	rm -f bin/Sinif-Kurulum-*.exe
+	$(call SETUP,bin,evet)
+	@[ -f $(WEBVIEW2) ] || echo "UYARI: WebView2 eklenmedi ($(WEBVIEW2) yok). WebView2'si olmayan bilgisayara kurulum yapılamaz."
+	@[ -n "$(RELEASE_PUB)" ] || echo "UYARI: build/yayin.pub yok; bu program uzaktan güncelleme almaz (make yayin-anahtari)."
 
 build-macos: frontend
+	rm -rf bin/macos
+	rm -f bin/Sinif-*-macos-*-deneme
 	$(call GO_MACOS,arm64)
 	$(call GO_MACOS,amd64)
 
@@ -171,15 +198,16 @@ dev-linux: build-linux dev-run
 dev-windows: override BUILD_MODE := development
 dev-windows: frontend syso
 	mkdir -p bin/gelistirme
-	$(call GO_PORTABLE,teacher) -o bin/gelistirme/Ogretmen.exe .
-	$(call GO_PORTABLE,student) -o bin/gelistirme/Ogrenci.exe .
+	rm -f bin/gelistirme/*.exe
+	$(call GO_PORTABLE,teacher) -o bin/gelistirme/$(TEACHER_EXE) .
+	$(call GO_PORTABLE,student) -o bin/gelistirme/$(STUDENT_EXE) .
 	@echo "*** GELİŞTİRME SÜRÜMÜ: bin/gelistirme/ klasörünü Windows bilgisayara kopyalayıp açın. Okullara dağıtmayın. ***"
 
 ifeq ($(HOST),macos)
 dev-macos: build-macos dev-run
 else
 dev-macos: build-macos
-	@echo "macOS programı burada açılamaz: bin/macos/ klasörünü Mac'e kopyalayın."
+	@echo "macOS programı burada açılamaz: bin/ altındaki -macos- dosyasını Mac'e kopyalayın."
 endif
 
 # Öğretmen ve bir öğrenci yan yana. Öğretmen kapanınca öğrenci de kapanır.
@@ -201,26 +229,21 @@ PAYLOAD    := cmd/setup/payload
 # Microsoft'un "Evergreen Standalone Installer x64" dosyası. Repoya girmez; kurulum belgesine bakın.
 WEBVIEW2   := build/webview2/MicrosoftEdgeWebView2RuntimeInstallerX64.exe
 
-# Kurulum dosyası $(1)/SinifKurulum.exe olur; $(2) "evet" ise WebView2'yi de içerir.
-# Kurulum programı iki kez derlenir: boş hali kaldir.exe, dolu hali
-# SinifKurulum.exe olur. Ara dosyalar payload'da kalmaz.
+# Kurulum dosyası $(1)/$(SETUP_EXE) olur; $(2) "evet" ise WebView2'yi de içerir.
+# Kurulum programı iki kez derlenir: boş hali kaldir.exe, dolu hali kurulum
+# dosyası olur. Ara dosyalar payload'da kalmaz. Güncellemenin içinde adı yine
+# SinifKurulum.exe'dir (cmd/release dosya adını saklamaz).
 define SETUP
 	wails3 generate syso -arch amd64 -icon build/icon.ico -manifest build/kurulum.exe.manifest -info build/kurulum.json -out cmd/setup/rsrc_windows_amd64.syso
 	rm -f $(PAYLOAD)/*.exe
-	rm -rf $(1)
 	mkdir -p $(1)
 	$(GO_WINDOWS) -o $(1)/kaldir.exe ./cmd/setup
 	mv $(1)/kaldir.exe $(PAYLOAD)/kaldir.exe
 	$(GO_WINDOWS) -o $(PAYLOAD)/sinif.exe .
 	if [ "$(2)" = evet ] && [ -f $(WEBVIEW2) ]; then cp $(WEBVIEW2) $(PAYLOAD)/webview2.exe; fi
-	$(GO_WINDOWS) -o $(1)/SinifKurulum.exe ./cmd/setup
+	$(GO_WINDOWS) -o $(1)/$(SETUP_EXE) ./cmd/setup
 	rm -f $(PAYLOAD)/*.exe
 endef
-
-kurulum: frontend mode syso
-	$(call SETUP,bin/kurulum,evet)
-	@[ -f $(WEBVIEW2) ] || echo "UYARI: WebView2 eklenmedi ($(WEBVIEW2) yok). WebView2'si olmayan bilgisayara kurulum yapılamaz."
-	@[ -n "$(RELEASE_PUB)" ] || echo "UYARI: build/yayin.pub yok; bu program uzaktan güncelleme almaz (make yayin-anahtari)."
 
 ## Uzaktan güncelleme
 
@@ -235,17 +258,21 @@ yayin-anahtari:
 guncelleme: frontend mode syso
 	@[ -f "$(RELEASE_KEY)" ] || { echo "Yayın anahtarı yok: $(RELEASE_KEY). make yayin-anahtari ile oluşturun ve yedekleyin."; exit 1; }
 	@[ -n "$(RELEASE_PUB)" ] || { echo "build/yayin.pub yok: güncellenen program sonraki güncellemeyi alamazdı."; exit 1; }
+	rm -rf bin/guncelleme
 	$(call SETUP,bin/guncelleme,hayir)
-	go run ./cmd/release paketle -key "$(RELEASE_KEY)" -version $(VERSION) -mode $(BUILD_MODE) -in bin/guncelleme/SinifKurulum.exe -out bin/guncelleme/Sinif-$(VERSION).sinifguncelleme
+	go run ./cmd/release paketle -key "$(RELEASE_KEY)" -version $(VERSION) -mode $(BUILD_MODE) -in bin/guncelleme/$(SETUP_EXE) -out bin/guncelleme/Sinif-$(VERSION).sinifguncelleme
 
-# Güncellemeyi ve WebView2'siz kurulum dosyasını GitHub Release olarak yayınlar;
-# öğretmen programları açılışta onu bulur. make yayinla NOT="ne değişti"
+# GitHub Release: güncelleme dosyası (öğretmen programları onu bulur), WebView2'siz
+# kurulum ve iki taşınabilir dosya. Linux ve macOS denemeleri konmaz.
+# make yayinla NOT="ne değişti"
 yayinla:
 	@[ "$(BUILD_MODE)" = production ] || { echo "GitHub'a yalnızca production sürüm yüklenir (.env'deki BUILD_MODE=$(BUILD_MODE))."; exit 1; }
 	@[ -n "$(NOT)" ] || { echo 'Sürüm notu gerekli: make yayinla NOT="ne değişti"'; exit 1; }
 	@command -v gh >/dev/null || { echo "gh (GitHub CLI) yok."; exit 1; }
 	@! gh release view v$(VERSION) >/dev/null 2>&1 || { echo "v$(VERSION) zaten yayında."; exit 1; }
+	$(MAKE) windows
 	$(MAKE) guncelleme
-	gh release create v$(VERSION) bin/guncelleme/Sinif-$(VERSION).sinifguncelleme bin/guncelleme/SinifKurulum.exe --title "Sınıf $(VERSION)" --notes "$(NOT)"
+	gh release create v$(VERSION) bin/guncelleme/Sinif-$(VERSION).sinifguncelleme bin/guncelleme/$(SETUP_EXE) \
+		bin/$(TEACHER_EXE) bin/$(STUDENT_EXE) --title "Sınıf $(VERSION)" --notes "$(NOT)"
 
-check: test build-windows kurulum
+check: test build-windows

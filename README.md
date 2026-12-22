@@ -17,7 +17,7 @@ Windows 10 ve 11 (64 bit) için yazılmıştır. Go, [Wails v3](https://v3.wails
 | **Kilit** | Ekranları ya da yalnızca klavye ve fareyi kilitler. |
 | **Dosya gönderme** | Dosya ve klasörler bağlı bütün öğrencilerin `Belgeler\Sınıf` klasörüne gider. |
 | **Kolay bağlanma** | Öğretmen ağı tarar, bilgisayarları seçer; her öğrenci kendi ekranında onaylar. Kod yazılmaz. |
-| **Uzaktan güncelleme** | Öğretmen programı açılışta GitHub'daki yeni sürümü bulur, sorup ya da (**Otomatik güncelleme** açıksa) sormadan kurar; imzalı dosyayı elle seçmek de olur. Eski sürümdeki öğrenciler bağlanınca öğretmenden, yerel ağdan güncellenir. **Bilgi** penceresi sürümleri gösterir. |
+| **Uzaktan güncelleme** | Öğretmen programı açılışta ve 6 saatte bir GitHub'daki yeni sürüme bakar, açılışta sorup ya da (**Otomatik güncelleme** açıksa) sormadan kurar; imzalı dosyayı elle seçmek de olur. Eski sürümdeki öğrenciler bağlanınca öğretmenden, yerel ağdan güncellenir. **Bilgi** penceresi sürümleri, son güncelleme ve kontrol zamanlarını ve sürüm notlarını gösterir. |
 | **Yedek** | Cihaz listesi ve öğretmen kimliği parolayla şifreli tek dosyada saklanır. |
 
 ### Gizlilik ve güvenlik
@@ -35,14 +35,16 @@ Programı kullanmanın iki yolu vardır:
 
 | | Kurulumlu | Kurulumsuz |
 |---|---|---|
-| Dosya | `SinifKurulum.exe` (iki rol için aynı dosya) | `Ogretmen.exe` ve `Ogrenci.exe` |
+| Dosya | `Sinif-Kurulum-<sürüm>-windows-amd64.exe` (iki rol için aynı dosya) | `Sinif-Ogretmen-<sürüm>-windows-amd64.exe` ve `Sinif-Ogrenci-<sürüm>-windows-amd64.exe` |
 | Yönetici hesabı | Gerekir | Gerekmez; güvenlik duvarı izni isteyebilir |
 | Öğrenci programı | Oturum açılınca kendiliğinden başlar | Elle açılır |
 | Uygun olduğu yer | Laboratuvarda sürekli kullanım | Deneme, kısa süreli kullanım |
 
+Dosyalar [GitHub'daki son sürüm sayfasındadır](https://github.com/Eren-Seyfi/derslik/releases/latest).
+
 **Kurulumlu:**
 
-1. Öğretmen bilgisayarında `SinifKurulum.exe` dosyasını açın, **Öğretmen bilgisayarı**nı seçin ve program açılınca bir parola belirleyin.
+1. Öğretmen bilgisayarında kurulum dosyasını açın, **Öğretmen bilgisayarı**nı seçin ve program açılınca bir parola belirleyin.
 2. Öğrenci bilgisayarlarında aynı dosyayı açıp **Öğrenci bilgisayarı**nı seçin.
 3. Öğretmen programında **Ağı tara**ya basın, bilgisayarları işaretleyip **Seçilenlere bağlan** deyin.
 4. Her öğrenci bilgisayarında öğretmenin adını denetleyip **Onayla**ya basın.
@@ -86,31 +88,31 @@ make build linux,windows,macos
 
 | | `linux` | `windows` | `macos` |
 |---|---|---|---|
-| **`make build`** | `bin/sinif-dev` | `bin/Ogretmen.exe`, `bin/Ogrenci.exe` | `bin/macos/` (Apple ve Intel) |
+| **`make build`** | `bin/Sinif-<sürüm>-linux-<mimari>-deneme` | `bin/` altında üç dosya: `Sinif-Ogretmen-<sürüm>-windows-amd64.exe`, `Sinif-Ogrenci-<sürüm>-windows-amd64.exe`, `Sinif-Kurulum-<sürüm>-windows-amd64.exe` | `bin/Sinif-<sürüm>-macos-arm64-deneme` ve `-amd64-deneme` (Apple ve Intel) |
 | **`make test`** | Bütün testler | Kod denetimi ve Wine'da testler (yaklaşık 2,5 dakika) | Linux'ta kod denetimi ve arayüz testleri; Go testleri yalnızca Mac'te |
 | **`make dev`** | Derler, öğretmen ve öğrenciyi birlikte açar | `bin/gelistirme/` altına derler; Windows'ta açılır | Linux'ta yalnızca derler; Mac'te açar |
 
-Platform yazılmazsa `make build` Windows programlarını derler, `make test` bu bilgisayarın testlerini ve Windows kod denetimini çalıştırır, `make dev` deneme programını açmadan derler.
+Platform yazılmazsa `make build` Windows dosyalarını derler, `make test` bu bilgisayarın testlerini ve Windows kod denetimini çalıştırır, `make dev` deneme programını açmadan derler.
 
-**Linux ve macOS programları yalnızca deneme içindir.** Gerçek ekran yerine hareketli bir desen gösterir, klavye ve fareye dokunmazlar. macOS programı henüz hiçbir Mac'te açılmadı.
+**Linux ve macOS programları yalnızca deneme içindir.** Gerçek ekran yerine hareketli bir desen gösterir, klavye ve fareye dokunmazlar, GitHub'a konmazlar. macOS programı henüz hiçbir Mac'te açılmadı.
 
 Diğer komutlar:
 
 | Komut | Yaptığı |
 |---|---|
-| `make kurulum` | Kurulum dosyası: `bin/kurulum/SinifKurulum.exe` |
-| `make windows` | `make build windows` ile aynı |
-| `make check` | `make test`, Windows programları ve kurulum dosyası |
+| `make windows` | Yalnızca iki taşınabilir dosya |
+| `make kurulum` | Yalnızca kurulum dosyası |
+| `make check` | `make test` ve `make build windows` |
 | `make yayin-anahtari` | Güncellemeleri imzalayan anahtarı bir kez oluşturur (`~/.config/sinif/yayin-anahtari`, açık yarısı `build/yayin.pub`). Anahtarı yedekleyin, repoya koymayın. |
 | `make guncelleme` | İmzalı güncelleme dosyası: `bin/guncelleme/Sinif-<sürüm>.sinifguncelleme` |
-| `make yayinla NOT="…"` | Güncellemeyi ve WebView2'siz kurulum dosyasını GitHub Release olarak yayınlar (`production`, `gh` gerekir). Öğretmen programları açılışta bulur. |
+| `make yayinla NOT="…"` | GitHub Release yapar: güncelleme dosyası, WebView2'siz kurulum ve iki taşınabilir dosya (`production`, `gh` gerekir). `NOT` sürüm notudur; öğretmen programlarında görünür. |
 | `make dev-teacher` | Derlenmiş deneme programını öğretmen olarak açar |
 | `make dev-student PC=pc2` | Öğrenci olarak açar; her `PC` adı ayrı bir bilgisayar gibi davranır |
 | `make dev-pair PC=pc2` | Öğrencinin eşleştirme penceresini açar |
 
 Deneme verileri `.devdata/` klasöründedir; baştan başlamak için silinebilir.
 
-WebView2'si olmayan bilgisayarlara internetsiz kurulum için Microsoft'un "Evergreen Standalone Installer x64" dosyasını `build/webview2/MicrosoftEdgeWebView2RuntimeInstallerX64.exe` olarak koyun. Dosya yoksa `make kurulum` uyarır.
+WebView2'si olmayan bilgisayarlara internetsiz kurulum için Microsoft'un "Evergreen Standalone Installer x64" dosyasını `build/webview2/MicrosoftEdgeWebView2RuntimeInstallerX64.exe` olarak koyun. Dosya yoksa `make build windows` ve `make kurulum` uyarır.
 
 ### `.env`
 

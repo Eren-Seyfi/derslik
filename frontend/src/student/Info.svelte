@@ -23,7 +23,7 @@
       case "receiving": return `Güncelleme alınıyor %${info.percent}`;
       case "installing": return "Güncelleme kuruluyor, program birkaç saniye kapanacak";
       case "failed": return `Son güncelleme başarısız: ${info.error}`;
-      case "portable": return "Bu taşınabilir sürüm kendini güncellemez. Öğretmenden yeni Ogrenci.exe dosyasını alın.";
+      case "portable": return "Bu taşınabilir sürüm kendini güncellemez. Öğretmenden yeni Sinif-Ogrenci dosyasını alın.";
     }
     return info.teacher ? "Öğretmene bağlı değil" : "Bu bilgisayar eşleştirilmemiş";
   });

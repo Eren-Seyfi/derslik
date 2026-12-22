@@ -2,7 +2,8 @@
   import { OnlinePhase, Service } from "../../bindings/derslik/internal/teacher";
   import Dialog from "../shared/Dialog.svelte";
   import type { Classroom } from "./classroom.svelte";
-  import { newer, studentSummary } from "./info";
+  import { checkLines, computerError, newer, studentSummary } from "./info";
+  import Notes from "./Notes.svelte";
 
   let { room, onclose }: { room: Classroom; onclose: () => void } = $props();
 
@@ -17,9 +18,20 @@
   const old = $derived(
     view ? Object.entries(view.students).some(([v, n = 0]) => n > 0 && newer(view.own, v)) : false,
   );
+  // The error of the last button shows only in the section of that button.
+  let errorFrom = $state<"computer" | "students" | "">("");
+  const problem = $derived(computerError(online) || (errorFrom === "computer" ? room.error : ""));
+  // Notes of the newer version, else of this one.
+  const notes = $derived.by(() => {
+    if (!online?.notes || !view) return { title: "", text: "" };
+    if (online.latest && online.notesVersion === online.latest) return { title: "Yeni sürümde", text: online.notes };
+    if (online.notesVersion === view.own) return { title: "Bu sürümde", text: online.notes };
+    return { title: "", text: "" };
+  });
   let busy = $state(false);
 
-  async function act(command: () => Promise<unknown>) {
+  async function act(command: () => Promise<unknown>, from: "computer" | "students") {
+    errorFrom = from;
     busy = true;
     await room.run(command);
     busy = false;
@@ -37,29 +49,30 @@
         <p class="new">Yeni sürüm indiriliyor: {online.latest} (%{online.percent})</p>
       {:else if fromGitHub && online}
         <p class="new">Yeni sürüm var: {online.latest}</p>
-        {#if online.error}<p class="error" role="alert">{online.error}</p>{/if}
-        <button class="primary" onclick={() => act(() => Service.InstallOnline())} disabled={busy}>Güncelle</button>
+        <button class="primary" onclick={() => act(() => Service.InstallOnline(), "computer")} disabled={busy}>Güncelle</button>
         <p class="soft">Program kapanıp yeni sürümle yeniden açılacak.</p>
       {:else if view.canInstall}
         <p class="new">Yeni sürüm hazır: {view.package}</p>
-        <button class="primary" onclick={() => act(() => Service.InstallUpdate())} disabled={busy}>Bu bilgisayarı güncelle</button>
+        <button class="primary" onclick={() => act(() => Service.InstallUpdate(), "computer")} disabled={busy}>Bu bilgisayarı güncelle</button>
         <p class="soft">Program kapanıp yeni sürümle yeniden açılacak.</p>
       {:else if view.portable}
-        <p class="soft">Taşınabilir sürüm kendini güncellemez. Yeni Ogretmen.exe dosyasını kullanın.</p>
+        <p class="soft">Taşınabilir sürüm kendini güncellemez. Yeni Sinif-Ogretmen dosyasını kullanın.</p>
         {#if online?.latest}<p class="soft">Yeni sürüm {online.latest}: {online.page}</p>{/if}
       {:else}
         <p class="current">Güncel</p>
       {/if}
-      {#if online?.lastFailure}
-        <p class="error">Son güncelleme başarısız: {online.lastFailure}</p>
+      {#if problem}<p class="error" role="alert">{problem}</p>{/if}
+      {#if online}
+        {#each checkLines(online) as line (line)}<p class="soft">{line}</p>{/each}
       {/if}
+      <Notes title={notes.title} text={notes.text} />
       {#if online && !online.portable}
         <label class="switch">
           <input type="checkbox" role="switch" checked={online.auto} disabled={busy}
-            onchange={(e) => act(() => Service.SetAutoUpdate(e.currentTarget.checked))} />
+            onchange={(e) => act(() => Service.SetAutoUpdate(e.currentTarget.checked), "computer")} />
           Otomatik güncelleme
         </label>
-        <p class="soft">Yeni sürüm açılışta sormadan kurulur.</p>
+        <p class="soft">Yeni sürüm program açılırken sormadan kurulur.</p>
       {/if}
     </section>
 
@@ -73,10 +86,10 @@
       {:else if view.busy}
         <p class="soft">{view.busy}</p>
       {/if}
-      {#if room.error}<p class="error" role="alert">{room.error}</p>{/if}
+      {#if room.error && errorFrom === "students"}<p class="error" role="alert">{room.error}</p>{/if}
       <div class="actions">
-        <button onclick={() => act(() => Service.ChooseUpdate())} disabled={busy || !view.enabled}>Güncelleme dosyası seç…</button>
-        <button class="primary" onclick={() => act(() => Service.UpdateStudents())} disabled={busy || !canHandOut || !!view.busy || !old}>
+        <button onclick={() => act(() => Service.ChooseUpdate(), "students")} disabled={busy || !view.enabled}>Güncelleme dosyası seç…</button>
+        <button class="primary" onclick={() => act(() => Service.UpdateStudents(), "students")} disabled={busy || !canHandOut || !!view.busy || !old}>
           Öğrencileri güncelle
         </button>
       </div>

@@ -15,6 +15,7 @@ import (
 	"net/url"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"derslik/internal/config"
 	"derslik/internal/release"
@@ -34,6 +35,9 @@ const (
 	defaultAPI    = "https://api.github.com"
 	connectWithin = 10 * time.Second
 )
+
+// MaxNotes is the most bytes of release notes kept; longer notes are cut.
+const MaxNotes = 8 << 10
 
 // Source is a GitHub repository with releases.
 type Source struct {
@@ -69,6 +73,19 @@ type Latest struct {
 	Version string
 	URL     string
 	Size    int64
+	Notes   string // the release's notes as GitHub has them, plain text
+}
+
+// cutNotes keeps at most MaxNotes bytes, cut where a character starts.
+func cutNotes(s string) string {
+	if len(s) <= MaxNotes {
+		return s
+	}
+	end := MaxNotes
+	for end > 0 && !utf8.RuneStart(s[end]) {
+		end--
+	}
+	return s[:end] + "…"
 }
 
 // Page is where people download the program by hand.
@@ -109,8 +126,9 @@ func (s Source) Latest(ctx context.Context) (Latest, error) {
 		return Latest{}, ErrBadRelease
 	}
 	var answer struct {
-		Draft      bool `json:"draft"`
-		Prerelease bool `json:"prerelease"`
+		Draft      bool   `json:"draft"`
+		Prerelease bool   `json:"prerelease"`
+		Body       string `json:"body"`
 		Assets     []struct {
 			Name string `json:"name"`
 			Size int64  `json:"size"`
@@ -132,7 +150,7 @@ func (s Source) Latest(ctx context.Context) (Latest, error) {
 		if !release.Valid(version) || a.Size <= 0 || a.Size > release.MaxSize || err != nil || u.Scheme != "https" || u.Host == "" {
 			return Latest{}, ErrBadRelease
 		}
-		return Latest{Version: version, URL: a.URL, Size: a.Size}, nil
+		return Latest{Version: version, URL: a.URL, Size: a.Size, Notes: cutNotes(answer.Body)}, nil
 	}
 	return Latest{}, ErrNoRelease
 }

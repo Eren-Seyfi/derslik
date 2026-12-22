@@ -60,6 +60,7 @@ type Service struct {
 	// How long the update task may leave the staged file, how long setup may
 	// take after that, and how often both are looked at.
 	taskWithin, setupWithin, watchEvery time.Duration
+	checkEvery                          time.Duration // between questions to GitHub
 }
 
 func NewService(cfg ServerConfig) (*Service, error) {
@@ -68,7 +69,8 @@ func NewService(cfg ServerConfig) (*Service, error) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	return &Service{cfg: cfg, now: time.Now, ctx: ctx, cancel: cancel,
-		taskWithin: time.Minute, setupWithin: 5 * time.Minute, watchEvery: time.Second}, nil
+		taskWithin: time.Minute, setupWithin: 5 * time.Minute, watchEvery: time.Second,
+		checkEvery: 6 * time.Hour}, nil
 }
 
 func (s *Service) identityPath() string { return filepath.Join(s.cfg.Dir, "identity.json") }
@@ -478,7 +480,7 @@ func (s *Service) InstallUpdate() error {
 		s.omu.Unlock()
 		return errors.New("Güncelleme zaten sürüyor.")
 	}
-	s.online = onlineState{phase: OnlineAvailable, latest: online.Latest{Version: u.h.Version}}
+	s.online.phase, s.online.latest, s.online.percent, s.online.err = OnlineAvailable, online.Latest{Version: u.h.Version}, 0, ""
 	s.omu.Unlock()
 	return s.installOnline(true)
 }

@@ -2,6 +2,7 @@ package shell
 
 import (
 	"io/fs"
+	"os"
 	"path/filepath"
 	"strings"
 
@@ -106,6 +107,7 @@ func runTeacher(assets fs.FS, icon []byte, opts config.Options) error {
 		Releases:      releases(),
 		RunUpdateTask: updateTask(opts),
 		UpdateResult:  updateResultPath(opts),
+		ProgramFile:   programFile(),
 	})
 	if err != nil {
 		return err
@@ -125,8 +127,17 @@ func runTeacher(assets fs.FS, icon []byte, opts config.Options) error {
 		BackgroundColour:           application.NewRGB(243, 245, 242),
 		DefaultContextMenuDisabled: !config.DevBuild,
 	})
-	onStarted(app, func() { go svc.CheckOnline() })
+	onStarted(app, func() { go svc.RunChecks() })
 	return app.Run()
+}
+
+// programFile is the running program, "" if Windows does not say.
+func programFile() string {
+	exe, err := os.Executable()
+	if err != nil {
+		return ""
+	}
+	return exe
 }
 
 // releases is where the teacher program looks for a new version: nowhere in

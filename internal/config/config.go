@@ -195,7 +195,7 @@ func installed() bool {
 func readRole(path string) (Role, error) {
 	data, err := os.ReadFile(path)
 	if errors.Is(err, fs.ErrNotExist) {
-		return "", fmt.Errorf("Program bu bilgisayara henüz kurulmamış.\n\nsinif.exe doğrudan açılmaz. SinifKurulum.exe dosyasını çalıştırıp öğretmen veya öğrenciyi seçin.\n\n(%w)", err)
+		return "", fmt.Errorf("Program bu bilgisayara henüz kurulmamış.\n\nsinif.exe doğrudan açılmaz. Sinif-Kurulum dosyasını çalıştırıp öğretmen veya öğrenciyi seçin.\n\n(%w)", err)
 	}
 	if err != nil {
 		return "", fmt.Errorf("rol dosyası okunamadı, programı yeniden kurun: %w", err)

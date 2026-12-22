@@ -1,7 +1,8 @@
 // Runs with Node itself: npm test
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { newer, newerStudent, showPrompt, studentSummary, tileUpdate } from "./info.ts";
+import { checkLines, computerError, newer, newerStudent, showPrompt, studentSummary, tileUpdate } from "./info.ts";
+import { seen } from "./when.ts";
 
 test("versions compare by number", () => {
   assert.equal(newer("0.10.0", "0.9.4"), true);
@@ -34,15 +35,46 @@ test("a tile tells how its update goes", () => {
 });
 
 test("the new-version window shows until dismissed; in the automatic mode only a failure", () => {
-  const v = (phase: string, auto = false) => ({ phase, auto });
-  assert.equal(showPrompt(undefined, false), false);
-  assert.equal(showPrompt(v(""), false), false);
-  assert.equal(showPrompt(v("available"), false), true);
-  assert.equal(showPrompt(v("available"), true), false);
-  assert.equal(showPrompt(v("available", true), false), false);
-  assert.equal(showPrompt(v("downloading"), false), true);
-  assert.equal(showPrompt(v("failed"), false), true);
-  assert.equal(showPrompt(v("installing"), false), false);
-  assert.equal(showPrompt(v("failed", true), false), true);
-  assert.equal(showPrompt(v("downloading", true), false), false);
+  const v = (phase: string, auto = false) => ({ phase, auto, latest: "0.12.0" });
+  assert.equal(showPrompt(undefined, ""), false);
+  assert.equal(showPrompt(v(""), ""), false);
+  assert.equal(showPrompt(v("available"), ""), true);
+  assert.equal(showPrompt(v("available", true), ""), false);
+  assert.equal(showPrompt(v("downloading"), ""), true);
+  assert.equal(showPrompt(v("failed"), ""), true);
+  assert.equal(showPrompt(v("installing"), ""), false);
+  assert.equal(showPrompt(v("failed", true), ""), true);
+  assert.equal(showPrompt(v("downloading", true), ""), false);
+});
+
+test("a dismissed window stays closed only for that version", () => {
+  const v = (phase: string) => ({ phase, auto: false, latest: "0.12.0" });
+  assert.equal(showPrompt(v("available"), "0.12.0"), false);
+  assert.equal(showPrompt(v("available"), "0.11.2"), true);
+  assert.equal(showPrompt(v("failed"), "0.12.0"), false);
+});
+
+test("this computer shows one error", () => {
+  const v = (phase: string, error: string, lastFailure: string) => ({ phase, error, lastFailure });
+  assert.equal(computerError(v("failed", "disk dolu", "")), "disk dolu");
+  assert.equal(computerError(v("failed", "disk dolu", "eski")), "disk dolu");
+  assert.equal(computerError(v("", "", "x")), "Son güncelleme başarısız: x");
+  assert.equal(computerError(v("", "", "")), "");
+  assert.equal(computerError(undefined), "");
+});
+
+test("the times of checks and of the last update", () => {
+  const now = new Date(2026, 11, 22, 15, 0).getTime();
+  const at = new Date(2026, 11, 22, 9, 5).getTime();
+  const next = at + 6 * 3600_000;
+  const updated = new Date(2026, 11, 20, 10, 0).getTime();
+  const v = { checks: true, checkedAt: at, nextCheck: next, checkError: "", updatedAt: updated };
+  assert.deepEqual(checkLines({ ...v, checks: false, checkedAt: 0, nextCheck: 0 }, now),
+    [`Son güncelleme: ${seen(updated, now)}`, "Güncelleme kontrolü bu sürümde kapalı"]);
+  assert.deepEqual(checkLines({ ...v, checkedAt: 0, nextCheck: 0, updatedAt: 0 }, now), ["Henüz kontrol edilmedi"]);
+  assert.deepEqual(checkLines(v, now),
+    [`Son güncelleme: ${seen(updated, now)}`, `Son kontrol: ${seen(at, now)}`, `Sonraki kontrol: ${seen(next, now)}`]);
+  assert.deepEqual(checkLines({ ...v, checkError: "GitHub'a ulaşılamadı", updatedAt: 0 }, now),
+    [`Son kontrol: ${seen(at, now)} (GitHub'a ulaşılamadı)`, `Sonraki kontrol: ${seen(next, now)}`]);
+  assert.equal(seen(at, now), "09:05");
 });

@@ -15,7 +15,7 @@
   const online = $derived(room.state?.devices.filter((d) => d.status !== "offline" && d.status !== "update").length ?? 0);
   let boardOpen = $state(false);
   // "Sonra" hides the new-version window until the program opens again.
-  let dismissed = $state(false);
+  let dismissed = $state("");
   onMount(() => room.connect());
 </script>
 
@@ -23,7 +23,7 @@
   <p class="updating" role="status">Güncelleniyor, program yeniden açılacak.</p>
 {/if}
 {#if room.online && showPrompt(room.online, dismissed)}
-  <UpdatePrompt {room} view={room.online} onclose={() => (dismissed = true)} />
+  <UpdatePrompt {room} view={room.online} onclose={() => (dismissed = room.online?.latest ?? "")} />
 {/if}
 
 {#if room.state?.phase === "open"}

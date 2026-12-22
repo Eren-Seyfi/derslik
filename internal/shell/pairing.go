@@ -78,7 +78,7 @@ func createIdentity(store student.Store) error {
 // prepareStudent is `--prepare`, run by setup.
 func prepareStudent(opts config.Options) error {
 	if !elevated() {
-		return errors.New("Bu adım yönetici izni gerektirir. SinifKurulum.exe dosyasını çalıştırın.")
+		return errors.New("Bu adım yönetici izni gerektirir. Sinif-Kurulum dosyasını çalıştırın.")
 	}
 	return createIdentity(student.Store{Dir: opts.StudentDir()})
 }

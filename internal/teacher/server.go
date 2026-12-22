@@ -97,10 +97,13 @@ type ServerConfig struct {
 	// RunUpdateTask starts the update task, which installs what this program
 	// left in its UpdateInboxDir; nil without one (the portable copy).
 	RunUpdateTask func() error
-	// Releases is asked for a newer version once at start-up; nil asks nobody.
+	// Releases is asked for a newer version at start-up and every 6 hours; nil asks nobody.
 	Releases Releases
 	// UpdateResult is the file the update task's setup writes; "" without one.
 	UpdateResult string
+	// ProgramFile is the running program, whose time tells when it was
+	// installed when UpdateResult does not; "" without one.
+	ProgramFile string
 }
 
 // Server exists only while the teacher is logged in.

@@ -4,7 +4,7 @@ Bu belge, programı okul bilgisayarlarına kuran kişi içindir. Windows 10 veya
 
 ## İlk kurulum
 
-Önce öğretmen bilgisayarını, sonra öğrenci bilgisayarlarını kurun. Hepsinde aynı dosya kullanılır: `SinifKurulum.exe`.
+Önce öğretmen bilgisayarını, sonra öğrenci bilgisayarlarını kurun. Hepsinde aynı dosya kullanılır: `Sinif-Kurulum-<sürüm>-windows-amd64.exe` (ör. `Sinif-Kurulum-0.11.1-windows-amd64.exe`). Dosyalar [GitHub'daki son sürüm sayfasındadır](https://github.com/Eren-Seyfi/derslik/releases/latest).
 
 1. Dosyaya çift tıklayın ve Windows izin isteyince **Evet** deyin. Windows "kişisel bilgisayarınızı korudu" derse **Ek bilgi**, sonra **Yine de çalıştır**a basın. Program imzalı olmadığı için bu uyarı çıkar.
 2. **Öğretmen bilgisayarı** veya **Öğrenci bilgisayarı**nı seçin.
@@ -14,11 +14,11 @@ Bu belge, programı okul bilgisayarlarına kuran kişi içindir. Windows 10 veya
 
 ## Kurulumsuz kullanım (taşınabilir sürüm)
 
-Denemek veya kısa süre kullanmak için kurulum gerekmez. Öğretmen bilgisayarında `Ogretmen.exe`, öğrenci bilgisayarlarında `Ogrenci.exe` dosyasına çift tıklamak yeter. Yönetici hesabı gerekmez.
+Denemek veya kısa süre kullanmak için kurulum gerekmez. Öğretmen bilgisayarında `Sinif-Ogretmen-<sürüm>-windows-amd64.exe`, öğrenci bilgisayarlarında `Sinif-Ogrenci-<sürüm>-windows-amd64.exe` dosyasına çift tıklamak yeter. Yönetici hesabı gerekmez.
 
 - Windows "kişisel bilgisayarınızı korudu" derse **Ek bilgi**, sonra **Yine de çalıştır**a basın.
 - Öğretmen programı ilk açıldığında Windows Güvenlik Duvarı erişim izni sorar. **Özel ağlar**ı işaretleyip **Erişime izin ver**e basın. Bunun için yönetici parolası istenebilir. İzin verilmezse öğrenciler öğretmeni bulamaz.
-- Programlar kendiliğinden başlamaz. `Ogrenci.exe` her oturum açıldığında elle açılmalıdır. Kapatılırsa izleme de biter.
+- Programlar kendiliğinden başlamaz. Öğrenci programı her oturum açıldığında elle açılmalıdır. Kapatılırsa izleme de biter.
 - Veriler o Windows kullanıcısının `%LOCALAPPDATA%\Sinif` klasöründe durur. Farklı Windows hesapları ayrı bilgisayar gibi görünür ve ayrı eşleştirilir.
 - Öğrenci kendi eşleşme dosyasını silebilir veya değiştirebilir. Bu korumayı istiyorsanız kurulumlu sürümü kullanın.
 - Kurulumlu sürüm bulunan bir bilgisayarda taşınabilir sürüm açılmaz.
@@ -79,20 +79,20 @@ Yönetici yetkisiyle çalıştırın. Hiçbir pencere açılmaz.
 
 | Komut | Sonuç |
 |---|---|
-| `SinifKurulum.exe /S /ROLE=student` | Öğrenci bilgisayarı kurar |
-| `SinifKurulum.exe /S /ROLE=teacher` | Öğretmen bilgisayarı kurar |
-| `SinifKurulum.exe /S` | Kurulu programı günceller |
-| `SinifKurulum.exe /S /ROLE=student /IMAGE` | Disk imajı alınacak bilgisayarı kurar |
-| `SinifKurulum.exe /S /UNINSTALL` | Kaldırır, öğretmen verilerini saklar |
-| `SinifKurulum.exe /S /UNINSTALL /PURGE` | Kaldırır, öğretmen verilerini de siler |
+| `Sinif-Kurulum-<sürüm>-windows-amd64.exe /S /ROLE=student` | Öğrenci bilgisayarı kurar |
+| `Sinif-Kurulum-<sürüm>-windows-amd64.exe /S /ROLE=teacher` | Öğretmen bilgisayarı kurar |
+| `Sinif-Kurulum-<sürüm>-windows-amd64.exe /S` | Kurulu programı günceller |
+| `Sinif-Kurulum-<sürüm>-windows-amd64.exe /S /ROLE=student /IMAGE` | Disk imajı alınacak bilgisayarı kurar |
+| `Sinif-Kurulum-<sürüm>-windows-amd64.exe /S /UNINSTALL` | Kaldırır, öğretmen verilerini saklar |
+| `Sinif-Kurulum-<sürüm>-windows-amd64.exe /S /UNINSTALL /PURGE` | Kaldırır, öğretmen verilerini de siler |
 
-Çıkış kodları: `0` başarılı, `1` hata, `2` yanlış seçenek, `3` bilgisayar diğer rolle kurulu. Komut satırında sonucu görmek için `start /wait SinifKurulum.exe /S` yazın. Hatanın ayrıntısı `C:\Program Files\Sinif\kurulum.log` dosyasındadır.
+Çıkış kodları: `0` başarılı, `1` hata, `2` yanlış seçenek, `3` bilgisayar diğer rolle kurulu. Komut satırında sonucu görmek için `start /wait Sinif-Kurulum-<sürüm>-windows-amd64.exe /S` yazın. Hatanın ayrıntısı `C:\Program Files\Sinif\kurulum.log` dosyasındadır.
 
 Sessiz kurulumdan sonra öğrenci bilgisayarı öğretmenin listesinde görünür. Eşleştirme yine bilgisayarın başında yapılır.
 
 ## Güncelleme
 
-Yeni `SinifKurulum.exe` dosyasını çalıştırıp güncellemeyi seçin. Rol, kimlik, eşleşmeler ve cihaz listesi korunur. Açık program kapatılır, bu yüzden ders sırasında güncellemeyin.
+Yeni `Sinif-Kurulum-<sürüm>-windows-amd64.exe` dosyasını çalıştırıp güncellemeyi seçin. Rol, kimlik, eşleşmeler ve cihaz listesi korunur. Açık program kapatılır, bu yüzden ders sırasında güncellemeyin.
 
 0.9.4 ve önceki sürümler uzaktan güncellenemez: her bilgisayarı bir kez bu yolla 0.10'a geçirin. Sonraki güncellemeler uzaktan yapılabilir. 0.10 GitHub'a bakmaz: öğretmen bilgisayarını bir kez **Güncelleme dosyası seç…** ile 0.11'e geçirin.
 
@@ -102,18 +102,20 @@ Güncelleme, programı geliştirenin imzaladığı tek bir `.sinifguncelleme` do
 
 ### GitHub'dan
 
-Öğretmen programı her açılışta GitHub'daki son sürüme bakar. Yeni sürüm varsa **Yeni sürüm var** penceresi çıkar:
+Öğretmen programı açılışta ve açık kaldıkça 6 saatte bir GitHub'daki son sürüme bakar. Yeni sürüm varsa **Yeni sürüm var** penceresi çıkar ve sürüm notlarını gösterir:
 
 - **Güncelle** dosyayı indirir, imzasını denetler ve kurar. Yönetici izni sorulmaz. Program kapanır ve kurulum bitince yeni sürümle kendiliğinden açılır.
-- **Sonra** pencereyi kapatır. Yeni sürüm **Bilgi**'de kalır, oradan da kurulabilir.
+- **Sonra** pencereyi kapatır; aynı sürüm için yeniden çıkmaz. Yeni sürüm **Bilgi**'de kalır, oradan da kurulabilir.
 
-**Bilgi**'deki **Otomatik güncelleme** açıksa pencere çıkmaz: yeni sürüm açılışta sormadan indirilip kurulur. Bu ayar bilgisayardaki bütün Windows hesapları için geçerlidir, başlangıçta kapalıdır. Ders, yayın, kilit veya dosya gönderimi sürerken kurulum başlamaz.
+**Bilgi**'deki **Otomatik güncelleme** açıksa pencere çıkmaz: yeni sürüm açılışta sormadan indirilip kurulur. Program açıkken bulunan sürüm ders bölünmesin diye kendiliğinden kurulmaz, yalnızca haber verilir; program bir sonraki açılışında kurar. Bu ayar bilgisayardaki bütün Windows hesapları için geçerlidir, başlangıçta kapalıdır. Ders, yayın, kilit veya dosya gönderimi sürerken kurulum başlamaz.
 
 Öğrenciler internete çıkmaz. Öğretmen bilgisayarı yeni sürümle açıldığında öğrenciler güncellemeyi ondan, yerel ağdan alır.
 
-Programın internete çıktığı tek yer budur. GitHub'a yalnızca programın sürümü gider; öğrenci, cihaz veya kullanıcı bilgisi gitmez. GitHub okulun IP adresini görür. Okulun güvenlik duvarı `api.github.com`, `github.com` ve `objects.githubusercontent.com` adreslerine HTTPS ile izin vermelidir. Program Windows'un vekil sunucu (proxy) ayarını okumaz; okul internete vekil sunucuyla çıkıyorsa `HTTPS_PROXY` ortam değişkeni gerekir, yoksa güncelleme elle yapılır. İnternet yoksa program hiçbir şey söylemez.
+Programın internete çıktığı tek yer budur. GitHub'a yalnızca programın sürümü gider; öğrenci, cihaz veya kullanıcı bilgisi gitmez. GitHub okulun IP adresini görür. Okulun güvenlik duvarı `api.github.com`, `github.com` ve `objects.githubusercontent.com` adreslerine HTTPS ile izin vermelidir. Program Windows'un vekil sunucu (proxy) ayarını okumaz; okul internete vekil sunucuyla çıkıyorsa `HTTPS_PROXY` ortam değişkeni gerekir, yoksa güncelleme elle yapılır. İnternet yoksa pencere çıkmaz; **Bilgi**'de son kontrolün yanında "GitHub'a ulaşılamadı" yazar.
 
-Taşınabilir `Ogretmen.exe` yeni sürümü yalnızca haber verir ve indirileceği adresi gösterir.
+**Bilgi**'nin "Bu bilgisayar" bölümü programın son güncellendiği zamanı, GitHub'a son ve sonraki bakış zamanını ve sürüm notlarını (yeni sürüm varsa onun, yoksa kurulu sürümün) gösterir.
+
+Taşınabilir öğretmen programı yeni sürümü yalnızca haber verir ve indirileceği adresi gösterir.
 
 ### Dosyayla
 
@@ -130,7 +132,7 @@ Bir öğrenci öğretmenden yeni sürümdeyse öğretmen ekranında uyarı çık
 
 Öğrenci, simgenin sağ tık menüsündeki **Bilgi** ile sürümünü ve son güncellemenin sonucunu görür, gerekirse **Öğretmenden güncelleme iste**'ye basar. Güncellemeyi öğrenci programı değil, kurulumun eklediği `SinifGuncelle` zamanlanmış görevi kurar.
 
-Taşınabilir `Ogretmen.exe` ve `Ogrenci.exe` uzaktan güncellenmez; yeni dosyaları elle dağıtın.
+Taşınabilir `Sinif-Ogretmen-…` ve `Sinif-Ogrenci-…` dosyaları uzaktan güncellenmez; yeni dosyaları elle dağıtın.
 
 ## Disk imajıyla kopyalanan bilgisayarlar
 

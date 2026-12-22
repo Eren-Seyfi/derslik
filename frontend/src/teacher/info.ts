@@ -1,6 +1,8 @@
 // Versions and updates, as the teacher window words them. No imports from the
 // bindings, so that Node runs the tests.
 
+import { seen } from "./when.ts";
+
 /** Whether version a is newer than b; both "x.y.z". */
 export function newer(a: string, b: string): boolean {
   const parse = (v: string) => (/^\d+\.\d+\.\d+$/.test(v) ? v.split(".").map(Number) : undefined);
@@ -45,10 +47,35 @@ export function tileUpdate(u: { state: string; percent: number; reason: string }
 
 /**
  * Whether the window about a new version is up: until the teacher dismisses
- * it. When it installs by itself, only a failure brings it up.
+ * it for that version. When it installs by itself, only a failure brings it up.
  */
-export function showPrompt(view: { phase: string; auto: boolean } | undefined, dismissed: boolean): boolean {
-  if (!view || dismissed) return false;
+export function showPrompt(view: { phase: string; auto: boolean; latest: string } | undefined, dismissed: string): boolean {
+  if (!view || dismissed === view.latest) return false;
   if (view.phase === "failed") return true;
   return !view.auto && (view.phase === "available" || view.phase === "downloading");
+}
+
+/** The one error under "Bu bilgisayar": the failure now, else the last setup's. */
+export function computerError(view: { phase: string; error: string; lastFailure: string } | undefined): string {
+  if (!view) return "";
+  if (view.phase === "failed" && view.error) return view.error;
+  return view.lastFailure ? `Son güncelleme başarısız: ${view.lastFailure}` : "";
+}
+
+/** When this program was updated and when it asks GitHub. */
+export function checkLines(
+  view: { checks: boolean; checkedAt: number; nextCheck: number; checkError: string; updatedAt: number },
+  now = Date.now(),
+): string[] {
+  const lines: string[] = [];
+  if (view.updatedAt > 0) lines.push(`Son güncelleme: ${seen(view.updatedAt, now)}`);
+  if (!view.checks) {
+    lines.push("Güncelleme kontrolü bu sürümde kapalı");
+  } else if (view.checkedAt > 0) {
+    lines.push(`Son kontrol: ${seen(view.checkedAt, now)}${view.checkError ? ` (${view.checkError})` : ""}`);
+    lines.push(`Sonraki kontrol: ${seen(view.nextCheck, now)}`);
+  } else {
+    lines.push("Henüz kontrol edilmedi");
+  }
+  return lines;
 }

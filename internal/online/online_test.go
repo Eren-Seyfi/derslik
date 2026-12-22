@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"derslik/internal/release"
 )
@@ -30,9 +31,37 @@ func server(t *testing.T, handle func(w http.ResponseWriter, r *http.Request)) (
 	return srv, Source{API: srv.URL, Repo: "a/b", Client: c}
 }
 
-func releaseJSON(assets ...asset) []byte {
-	b, _ := json.Marshal(map[string]any{"tag_name": "v1", "draft": false, "prerelease": false, "assets": assets})
+func releaseJSON(assets ...asset) []byte { return releaseWithNotes("", assets...) }
+
+func releaseWithNotes(notes string, assets ...asset) []byte {
+	b, _ := json.Marshal(map[string]any{"tag_name": "v1", "draft": false, "prerelease": false, "body": notes, "assets": assets})
 	return b
+}
+
+func notesOf(t *testing.T, notes string) string {
+	t.Helper()
+	var srv *httptest.Server
+	srv, src := server(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Write(releaseWithNotes(notes, asset{"Sinif-0.11.0.sinifguncelleme", 10, srv.URL + "/file"}))
+	})
+	l, err := src.Latest(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return l.Notes
+}
+
+func TestLatestNotes(t *testing.T) {
+	if got := notesOf(t, "Yenilikler\n- a"); got != "Yenilikler\n- a" {
+		t.Fatalf("notes %q", got)
+	}
+}
+
+func TestLatestNotesCut(t *testing.T) {
+	got := notesOf(t, strings.Repeat("ş", 9000))
+	if !utf8.ValidString(got) || len(got) > MaxNotes+len("…") || !strings.HasSuffix(got, "…") {
+		t.Fatalf("len %d valid %v", len(got), utf8.ValidString(got))
+	}
 }
 
 func TestLatestPicksUpdateAsset(t *testing.T) {
@@ -49,7 +78,7 @@ func TestLatestPicksUpdateAsset(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if l != (Latest{"0.11.0", srv.URL + "/file", 1234}) {
+	if l != (Latest{Version: "0.11.0", URL: srv.URL + "/file", Size: 1234}) {
 		t.Fatalf("got %+v", l)
 	}
 	if path != "/repos/a/b/releases/latest" || !strings.HasPrefix(agent, "sinif/") {
@@ -102,7 +131,7 @@ func TestDownloadExactSize(t *testing.T) {
 	for _, size := range []int64{1000, 999, 1001} {
 		var out bytes.Buffer
 		var last int64
-		err := src.Download(context.Background(), Latest{"0.11.0", srv.URL + "/file", size}, &out, func(n int64) { last = n })
+		err := src.Download(context.Background(), Latest{Version: "0.11.0", URL: srv.URL + "/file", Size: size}, &out, func(n int64) { last = n })
 		if size == 1000 {
 			if err != nil || !bytes.Equal(out.Bytes(), data) || last != 1000 {
 				t.Fatalf("err %v len %d last %d", err, out.Len(), last)
@@ -117,7 +146,7 @@ func TestDownloadRefusesPlainRedirect(t *testing.T) {
 	srv, src := server(t, func(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "http://example.org/f", http.StatusFound)
 	})
-	err := src.Download(context.Background(), Latest{"0.11.0", srv.URL + "/file", 1}, &bytes.Buffer{}, nil)
+	err := src.Download(context.Background(), Latest{Version: "0.11.0", URL: srv.URL + "/file", Size: 1}, &bytes.Buffer{}, nil)
 	if err == nil {
 		t.Fatal("followed a plain redirect")
 	}

@@ -82,7 +82,7 @@ func stageUpdate(dir string, u *updateFile, key ed25519.PublicKey) error {
 // setup), Windows is asked instead. busy says why it may not happen now.
 func installFile(cfg ServerConfig, busy string, u *updateFile, interactive bool) (byTask bool, err error) {
 	if cfg.Portable {
-		return false, errors.New("Taşınabilir sürüm kendini güncellemez. Yeni Ogretmen.exe dosyasını kullanın.")
+		return false, errors.New("Taşınabilir sürüm kendini güncellemez. Yeni Sinif-Ogretmen dosyasını kullanın.")
 	}
 	if busy != "" {
 		return false, errBusyInstall
