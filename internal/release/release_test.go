@@ -80,8 +80,9 @@ func TestTampered(t *testing.T) {
 		}
 	}
 	other, _ := keys(t)
-	if _, _, err := Verify(bytes.NewReader(data), int64(len(data)), other); !errors.Is(err, ErrSignature) {
-		t.Errorf("other key: %v", err)
+	// Nothing of an unsigned file is believed, not even its version.
+	if h, _, err := Verify(bytes.NewReader(data), int64(len(data)), other); !errors.Is(err, ErrSignature) || h != (Header{}) {
+		t.Errorf("other key: %+v, %v", h, err)
 	}
 	for _, n := range []int{0, 5, 20, len(data) - 64, len(data) - 1} {
 		if _, _, err := Verify(bytes.NewReader(data[:n]), int64(n), pub); !errors.Is(err, ErrFormat) && !errors.Is(err, ErrSignature) {

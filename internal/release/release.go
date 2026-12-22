@@ -124,38 +124,39 @@ func Write(w io.Writer, h Header, installer io.Reader, key ed25519.PrivateKey) e
 }
 
 // Verify checks an update file of size bytes and returns its header and the
-// setup program in it. Nothing in the file counts until the signature does.
+// setup program in it. Nothing in the file counts until the signature does:
+// on any error the header is empty.
 func Verify(r io.ReaderAt, size int64, key ed25519.PublicKey) (Header, *io.SectionReader, error) {
 	var h Header
 	if size > MaxSize || size < int64(prefix+sigSize) {
-		return h, nil, ErrFormat
+		return Header{}, nil, ErrFormat
 	}
 	start := make([]byte, prefix)
 	if _, err := r.ReadAt(start, 0); err != nil || string(start[:len(magic)]) != magic {
-		return h, nil, ErrFormat
+		return Header{}, nil, ErrFormat
 	}
 	n := int64(binary.BigEndian.Uint32(start[len(magic):]))
 	if n == 0 || n > maxHeader || int64(prefix)+n+sigSize > size {
-		return h, nil, ErrFormat
+		return Header{}, nil, ErrFormat
 	}
 	head := make([]byte, n)
 	if _, err := r.ReadAt(head, int64(prefix)); err != nil || json.Unmarshal(head, &h) != nil {
-		return h, nil, ErrFormat
+		return Header{}, nil, ErrFormat
 	}
 	body := int64(prefix) + n
 	if h.Size <= 0 || body+h.Size+sigSize != size || !Valid(h.Version) {
-		return h, nil, ErrFormat
+		return Header{}, nil, ErrFormat
 	}
 	sum := sha512.New()
 	if _, err := io.Copy(sum, io.NewSectionReader(r, 0, size-sigSize)); err != nil {
-		return h, nil, ErrFormat
+		return Header{}, nil, ErrFormat
 	}
 	sig := make([]byte, sigSize)
 	if _, err := r.ReadAt(sig, size-sigSize); err != nil {
-		return h, nil, ErrFormat
+		return Header{}, nil, ErrFormat
 	}
 	if len(key) != ed25519.PublicKeySize || ed25519.VerifyWithOptions(key, sum.Sum(nil), sig, sigOptions()) != nil {
-		return h, nil, ErrSignature
+		return Header{}, nil, ErrSignature
 	}
 	return h, io.NewSectionReader(r, body, h.Size), nil
 }
