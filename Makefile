@@ -30,6 +30,16 @@ WIN_NAME    = $(VERSION)-windows-amd64.exe
 TEACHER_EXE = Sinif-Ogretmen-$(WIN_NAME)
 STUDENT_EXE = Sinif-Ogrenci-$(WIN_NAME)
 SETUP_EXE   = Sinif-Kurulum-$(WIN_NAME)
+# bin/update/ GitHub'a yüklenenin aynısıdır (Wails updater standardı:
+# https://wails.io/guides/updater/): dosyalar GitHub'daki adlarıyla, yanlarında
+# SHA256SUMS ve imzalı manifest.json. Güncelleme dosyasının adı kurulu
+# programlarda gömülüdür (GitHub'da bu adı ararlar); değişmez. Buradaki kurulum
+# WebView2'sizdir. Manifest'te ilk Windows dosyası kurulumdur.
+UPDATE_DIR    = bin/update
+UPDATE_FILE   = Sinif-$(VERSION).sinifguncelleme
+RELEASE_FILES = $(SETUP_EXE) $(TEACHER_EXE) $(STUDENT_EXE) $(UPDATE_FILE)
+UPDATE_REPO  := $(shell sed -n 's/^var UpdateRepo = "\(.*\)"/\1/p' internal/config/config.go)
+RELEASE_URL   = https://github.com/$(UPDATE_REPO)/releases/download/v$(VERSION)/
 LINUX_BIN   = bin/Sinif-$(VERSION)-linux-$(ARCH)-deneme
 MACOS_BIN   = bin/Sinif-$(VERSION)-macos-$(1)-deneme
 
@@ -56,7 +66,7 @@ endif
 
 .DEFAULT_GOAL := yardim
 .NOTPARALLEL:
-.PHONY: yardim help build test dev check windows kurulum portable-windows setup-windows guncelleme yayinla yayin-anahtari mode syso bindings frontend \
+.PHONY: yardim help build test dev check windows kurulum portable-windows setup-windows update yayinla yayin-anahtari mode syso bindings frontend \
 	build-linux build-windows build-macos test-linux test-windows test-macos vet-windows test-frontend \
 	dev-linux dev-windows dev-macos dev-run dev-teacher dev-student dev-pair $(WORDS)
 
@@ -81,7 +91,7 @@ yardim help:
 	@echo "make kurulum                yalnızca kurulum dosyası"
 	@echo "make check                  test + build windows"
 	@echo "make yayin-anahtari         güncellemeleri imzalayan anahtarı bir kez oluşturur"
-	@echo "make guncelleme             imzalı güncelleme dosyası bin/guncelleme/Sinif-<sürüm>.sinifguncelleme"
+	@echo "make update                 bin/update/: GitHub'a yüklenecek her şey, SHA256SUMS ve imzalı manifest.json"
 	@echo "make yayinla NOT=\"…\"       güncellemeyi GitHub Release olarak yayınlar (gh gerekir)"
 	@echo "make dev-teacher            derlenmiş deneme programı: öğretmen"
 	@echo "make dev-student PC=pc2     derlenmiş deneme programı: öğrenci"
@@ -137,7 +147,7 @@ portable-windows: frontend mode syso
 setup-windows: frontend mode syso
 	rm -rf bin/kurulum
 	rm -f bin/Sinif-Kurulum-*.exe
-	$(call SETUP,bin,evet)
+	$(call SETUP,bin,evet,$(SETUP_EXE))
 	@[ -f $(WEBVIEW2) ] || echo "UYARI: WebView2 eklenmedi ($(WEBVIEW2) yok). WebView2'si olmayan bilgisayara kurulum yapılamaz."
 	@[ -n "$(RELEASE_PUB)" ] || echo "UYARI: build/yayin.pub yok; bu program uzaktan güncelleme almaz (make yayin-anahtari)."
 
@@ -229,7 +239,7 @@ PAYLOAD    := cmd/setup/payload
 # Microsoft'un "Evergreen Standalone Installer x64" dosyası. Repoya girmez; kurulum belgesine bakın.
 WEBVIEW2   := build/webview2/MicrosoftEdgeWebView2RuntimeInstallerX64.exe
 
-# Kurulum dosyası $(1)/$(SETUP_EXE) olur; $(2) "evet" ise WebView2'yi de içerir.
+# Kurulum dosyası $(1)/$(3) olur; $(2) "evet" ise WebView2'yi de içerir.
 # Kurulum programı iki kez derlenir: boş hali kaldir.exe, dolu hali kurulum
 # dosyası olur. Ara dosyalar payload'da kalmaz. Güncellemenin içinde adı yine
 # SinifKurulum.exe'dir (cmd/release dosya adını saklamaz).
@@ -241,7 +251,7 @@ define SETUP
 	mv $(1)/kaldir.exe $(PAYLOAD)/kaldir.exe
 	$(GO_WINDOWS) -o $(PAYLOAD)/sinif.exe .
 	if [ "$(2)" = evet ] && [ -f $(WEBVIEW2) ]; then cp $(WEBVIEW2) $(PAYLOAD)/webview2.exe; fi
-	$(GO_WINDOWS) -o $(1)/$(SETUP_EXE) ./cmd/setup
+	$(GO_WINDOWS) -o $(1)/$(3) ./cmd/setup
 	rm -f $(PAYLOAD)/*.exe
 endef
 
@@ -254,25 +264,29 @@ yayin-anahtari:
 	@echo "Yayın anahtarı: $(RELEASE_KEY). Yedekleyin ve repoya koymayın."
 	@echo "Açık anahtar build/yayin.pub'a yazıldı; repoya ekleyin. Bundan sonraki derlemeler güncelleme alır."
 
-# WebView2'siz kurulum dosyası, yayın anahtarıyla imzalanır.
-guncelleme: frontend mode syso
+# Yayınlanacak her şey bin/update/'e. NOT verilirse manifest'e sürüm notu olur.
+# Sonunda iki bağımsız denetim: sha256sum -c ve Wails'in kendi doğrulayıcısı.
+update: portable-windows
 	@[ -f "$(RELEASE_KEY)" ] || { echo "Yayın anahtarı yok: $(RELEASE_KEY). make yayin-anahtari ile oluşturun ve yedekleyin."; exit 1; }
 	@[ -n "$(RELEASE_PUB)" ] || { echo "build/yayin.pub yok: güncellenen program sonraki güncellemeyi alamazdı."; exit 1; }
-	rm -rf bin/guncelleme
-	$(call SETUP,bin/guncelleme,hayir)
-	go run ./cmd/release paketle -key "$(RELEASE_KEY)" -version $(VERSION) -mode $(BUILD_MODE) -in bin/guncelleme/$(SETUP_EXE) -out bin/guncelleme/Sinif-$(VERSION).sinifguncelleme
+	rm -rf bin/guncelleme bin/update
+	$(call SETUP,$(UPDATE_DIR),hayir,$(SETUP_EXE))
+	go run ./cmd/release paketle -key "$(RELEASE_KEY)" -version $(VERSION) -mode $(BUILD_MODE) -in $(UPDATE_DIR)/$(SETUP_EXE) -out $(UPDATE_DIR)/$(UPDATE_FILE)
+	cp bin/$(TEACHER_EXE) bin/$(STUDENT_EXE) $(UPDATE_DIR)/
+	go run ./cmd/release liste -key "$(RELEASE_KEY)" -version $(VERSION) -url $(RELEASE_URL) -notes "$(NOT)" -dir $(UPDATE_DIR) $(RELEASE_FILES)
+	cd $(UPDATE_DIR) && sha256sum --check --quiet SHA256SUMS
+	wails3 updater verify -manifest $(UPDATE_DIR)/manifest.json -publickey "$$(xxd -r -p build/yayin.pub | base64 -w0)"
 
-# GitHub Release: güncelleme dosyası (öğretmen programları onu bulur), WebView2'siz
-# kurulum ve iki taşınabilir dosya. Linux ve macOS denemeleri konmaz.
-# make yayinla NOT="ne değişti"
+# GitHub Release: bin/update/'in tamamı. Güncelleme dosyası (öğretmen programları
+# onu bulur), WebView2'siz kurulum, iki taşınabilir dosya, SHA256SUMS ve
+# manifest.json. Linux ve macOS denemeleri konmaz. make yayinla NOT="ne değişti"
 yayinla:
 	@[ "$(BUILD_MODE)" = production ] || { echo "GitHub'a yalnızca production sürüm yüklenir (.env'deki BUILD_MODE=$(BUILD_MODE))."; exit 1; }
 	@[ -n "$(NOT)" ] || { echo 'Sürüm notu gerekli: make yayinla NOT="ne değişti"'; exit 1; }
 	@command -v gh >/dev/null || { echo "gh (GitHub CLI) yok."; exit 1; }
 	@! gh release view v$(VERSION) >/dev/null 2>&1 || { echo "v$(VERSION) zaten yayında."; exit 1; }
-	$(MAKE) windows
-	$(MAKE) guncelleme
-	gh release create v$(VERSION) bin/guncelleme/Sinif-$(VERSION).sinifguncelleme bin/guncelleme/$(SETUP_EXE) \
-		bin/$(TEACHER_EXE) bin/$(STUDENT_EXE) --title "Sınıf $(VERSION)" --notes "$(NOT)"
+	$(MAKE) update
+	gh release create v$(VERSION) $(addprefix $(UPDATE_DIR)/,$(RELEASE_FILES) SHA256SUMS manifest.json) \
+		--title "Sınıf $(VERSION)" --notes "$(NOT)"
 
 check: test build-windows

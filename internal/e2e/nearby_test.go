@@ -79,7 +79,10 @@ func TestScanAskApprove(t *testing.T) {
 	}
 	l.approve(pa)
 	eventually(t, "added", func() bool { return l.nearby("PC-A").State == teacher.AskAdded })
-	if pa.State().PairedName != "OGRETMEN" || len(l.svc.State().Devices) != 1 {
+	// The teacher adds the computer when it reads PairDone; the student
+	// finishes only after the connection has closed.
+	eventually(t, "paired", func() bool { s := pa.State(); return s.PairedName == "OGRETMEN" && !s.Linking })
+	if len(l.svc.State().Devices) != 1 {
 		t.Fatalf("%+v", pa.State())
 	}
 	l.run(a)

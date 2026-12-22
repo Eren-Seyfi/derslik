@@ -21,8 +21,8 @@ make build windows        bin/Sinif-{Ogretmen,Ogrenci,Kurulum}-<v>-windows-amd64
 make windows | kurulum    yalnızca iki taşınabilir dosya | yalnızca kurulum dosyası
 make check                test + build windows
 make yayin-anahtari       güncellemeleri imzalayan anahtar (bir kez; ~/.config/sinif/yayin-anahtari, build/yayin.pub)
-make yayinla NOT="…"      GitHub Release: güncelleme, WebView2'siz kurulum, iki taşınabilir dosya (production, gh)
-make guncelleme           imzalı bin/guncelleme/Sinif-<sürüm>.sinifguncelleme (adı donmuş) ve WebView2'siz kurulum
+make yayinla NOT="…"      bin/update/'in tamamını GitHub Release yapar (production, gh)
+make update               bin/update/ = GitHub'a gidenler (Wails updater standardı): WebView2'siz kurulum, iki taşınabilir, Sinif-<v>.sinifguncelleme (adı donmuş), SHA256SUMS, manifest.json; wails3 updater verify ile denetlenir
 ```
 
 `build`, `test` ve `dev`'den sonraki kelimeler platformdur, hedef değil. `make dev windows` hep `development` kipinde `bin/gelistirme/` altına derler. macOS programı (`bin/Sinif-<v>-macos-<mimari>-deneme`) Wails'in deneysel `purego` arka ucuyla Linux'ta derlenir, Mac'te hiç denenmedi. Linux ve macOS derlemeleri yalnızca deneme içindir, hep `sinifdev` etiketlidir, GitHub'a konmaz. Güncellemenin içindeki kurulumun adı `SinifKurulum.exe` kalır (`setup.InstallerName`). Wine dosya sahibini saklamadığı için `TestRemovedStudentIsRejected` orada atlanır.
@@ -66,7 +66,7 @@ Windows derlemelerinin kipi `.env`'deki `BUILD_MODE`'dur (`production` varsayıl
 - Kimlik = Ed25519 sertifikanın SHA-256 parmak izi. Yalnızca TLS 1.3; sertifika tarihi denetlenmez.
 - Yalnızca IPv4 özel ve link-local adresler.
 - Öğretmen verisi o bilgisayardaki tüm Windows hesaplarınca ortak kullanılır; anahtar Argon2id ile parolalıdır. Öğrenci anahtarı DPAPI makine kapsamıyla korunur.
-- Güncellemeler öğretmen anahtarından ayrı bir Ed25519ph yayın anahtarıyla imzalanır; açık yarısı `build/yayin.pub`'dan `-ldflags` ile gömülür, özel yarısı repoya girmez. Dosya: `SINIFGUN` + başlık JSON + kurulum + imza (`internal/release`).
+- Güncellemeler öğretmen anahtarından ayrı bir Ed25519ph yayın anahtarıyla imzalanır; açık yarısı `build/yayin.pub`'dan `-ldflags` ile gömülür, özel yarısı repoya girmez. Dosya: `SINIFGUN` + başlık JSON + kurulum + imza (`internal/release`). Yayında ayrıca `SHA256SUMS` ve aynı anahtarla imzalı Wails Update Manifest (`manifest.json`, ed25519ph/sha512, sürüme bağlı tam adresler; `release.MakeManifest`) vardır; programlar onları okumaz, güncellemeyi adıyla bulur. Wails'in `pkg/updater`'ı kullanılmaz: çalışan exe'yi yerinde değiştirir, Program Files'a standart kullanıcı yazamaz ve öğrenci internete çıkmaz.
 - Kurulum dosyası NSIS değil, `cmd/setup`. Boş derlemesi `kaldir.exe` olur. Kimlik kurulumda oluşur, `/IMAGE` ile oluşmaz.
 - Yedek ayrı parolayla şifreli tek dosyadır (`.sinifyedek`); almak için öğretmen parolası yeniden sorulur.
 - Öğretmen yayını tam çözünürlük (en çok 2560x1440), 8 FPS; her kare bir kez kodlanır, aynı baytlar herkese gider. Yazı gibi ekranlar PNG, fotoğraf/video JPEG; ağ yetişmezse kalite kendiliğinden düşer (`teacher/quality.go`), duran ekran keskinleştirilir. Değişmeyen ekranda yalnızca `BroadcastAlive` gider. Öğretmenin imleci karelere kırmızı çizilir; kontrol sırasında öğrencinin sistem imleçleri kırmızıya döner ve sonunda geri yüklenir (`internal/cursor`). Öğrenci 10 saniye kare almazsa pencereyi gizler.

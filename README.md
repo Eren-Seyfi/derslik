@@ -49,7 +49,7 @@ Dosyalar [GitHub'daki son sürüm sayfasındadır](https://github.com/Eren-Seyfi
 3. Öğretmen programında **Ağı tara**ya basın, bilgisayarları işaretleyip **Seçilenlere bağlan** deyin.
 4. Her öğrenci bilgisayarında öğretmenin adını denetleyip **Onayla**ya basın.
 
-Dosyalar imzalı olmadığı için Windows uyarı gösterir: **Ek bilgi**, sonra **Yine de çalıştır**.
+Dosyalar imzalı olmadığı için Windows uyarı gösterir: **Ek bilgi**, sonra **Yine de çalıştır**. İndirilen dosyanın bozulmadığını görmek için `certutil -hashfile <dosya> SHA256` çıktısını sürümdeki `SHA256SUMS` ile karşılaştırın.
 
 Sessiz kurulum, güncelleme, disk imajı, Deep Freeze, yedek ve kaldırma için [kurulum belgesine](docs/kurulum.md) bakın.
 
@@ -104,8 +104,8 @@ Diğer komutlar:
 | `make kurulum` | Yalnızca kurulum dosyası |
 | `make check` | `make test` ve `make build windows` |
 | `make yayin-anahtari` | Güncellemeleri imzalayan anahtarı bir kez oluşturur (`~/.config/sinif/yayin-anahtari`, açık yarısı `build/yayin.pub`). Anahtarı yedekleyin, repoya koymayın. |
-| `make guncelleme` | İmzalı güncelleme dosyası: `bin/guncelleme/Sinif-<sürüm>.sinifguncelleme` |
-| `make yayinla NOT="…"` | GitHub Release yapar: güncelleme dosyası, WebView2'siz kurulum ve iki taşınabilir dosya (`production`, `gh` gerekir). `NOT` sürüm notudur; öğretmen programlarında görünür. |
+| `make update` | `bin/update/` altına GitHub'a yüklenecek her şey, [Wails updater](https://wails.io/guides/updater/) standardında: WebView2'siz kurulum, iki taşınabilir dosya, imzalı güncelleme dosyası `Sinif-<sürüm>.sinifguncelleme`, `SHA256SUMS` ve yayın anahtarıyla imzalı `manifest.json` (Wails Update Manifest). Sonunda `sha256sum -c` ve `wails3 updater verify` ile denetler. Güncelleme dosyasının adı kurulu programlara gömülü olduğu için değişmez. |
+| `make yayinla NOT="…"` | `make update`'in ürettiği her şeyi GitHub Release yapar (`production`, `gh` gerekir). `NOT` sürüm notudur; öğretmen programlarında görünür. |
 | `make dev-teacher` | Derlenmiş deneme programını öğretmen olarak açar |
 | `make dev-student PC=pc2` | Öğrenci olarak açar; her `PC` adı ayrı bir bilgisayar gibi davranır |
 | `make dev-pair PC=pc2` | Öğrencinin eşleştirme penceresini açar |

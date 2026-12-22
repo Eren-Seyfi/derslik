@@ -71,6 +71,11 @@ func TestLatestPicksUpdateAsset(t *testing.T) {
 		path, agent = r.URL.Path, r.Header.Get("User-Agent")
 		w.Write(releaseJSON(
 			asset{"SinifKurulum.exe", 99, srv.URL + "/k"},
+			// What a release carries besides the update file.
+			asset{"Sinif-Kurulum-0.11.0-windows-amd64.exe", 99, srv.URL + "/k"},
+			asset{"Sinif-Ogretmen-0.11.0-windows-amd64.exe", 99, srv.URL + "/t"},
+			asset{"SHA256SUMS", 9, srv.URL + "/s"},
+			asset{"manifest.json", 9, srv.URL + "/m"},
 			asset{"Sinif-0.11.0.sinifguncelleme", 1234, srv.URL + "/file"},
 		))
 	})
