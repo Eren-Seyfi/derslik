@@ -3,8 +3,14 @@
 	"info": {
 		"0000": {
 			"ProductVersion": "0.11.3",
+			"FileVersion": "0.11.3",
 			"FileDescription": "Sınıf kurulumu",
-			"ProductName": "Sınıf"
+			"ProductName": "Sınıf",
+			"CompanyName": "Eren Seyfi",
+			"LegalCopyright": "© 2026 Eren Seyfi",
+			"InternalName": "SinifKurulum",
+			"OriginalFilename": "SinifKurulum.exe",
+			"Comments": "Sınıf yönetimini kurar ve kaldırır. Kaynak kodu: https://github.com/Eren-Seyfi/derslik"
 		}
 	}
 }

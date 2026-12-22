@@ -84,7 +84,7 @@ Windows derlemelerinin kipi `.env`'deki `BUILD_MODE`'dur (`production` varsayıl
 - Öğrenci programı Görev Yöneticisi'nden kapatabilir; izleme de onunla biter. Zamanlanmış görev bir dakika içinde yeniden açar.
 - Aynı bilgisayarda iki Windows oturumu birden açıksa (Kullanıcı değiştir) ikinci oturum izlenmeyebilir.
 - Aynı yedek iki öğretmen bilgisayarında, aynı imaj iki öğrenci bilgisayarında kimliği çoğaltır; program bunu fark etmez.
-- Kurulum dosyası imzalı değildir; Windows SmartScreen uyarır.
+- Kurulum dosyası ve program imzalı değildir; Windows SmartScreen uyarır. Defender kurulu `sinif.exe`'yi `Trojan:Win32/Wacatac.B!ml` (tahmin) diye silebilir. Çözüm Microsoft'a bildirim, ileride kod imzası; okulun yöneticisi kendi kararıyla dosya dışlaması ekleyebilir (`docs/kurulum.md`). Program dışlama eklemez, tespiti atlatmaz. Sürüm bilgisi `build/info.json` ve `build/kurulum.json`'dadır, sürümü `config.Version`'la aynı olmalı (`TestVersionInfoFiles`).
 - Eşleştirme penceresi öğrencinin oturumunda çalışır. Oturumu ele geçirmiş bir program, yönetici hem UAC'ye hem yetkili soruya evet derse o bilgisayarı yanlış öğretmene bağlatabilir.
 - Aynı ağdaki biri öğretmen adıyla bağlantı isteği gönderebilir. Öğrenci onaylarsa o kişi bu bilgisayarı izleyebilir; tek koruma, sorudaki ad ve parmak izine bakmaktır. Eşleşmiş bilgisayarda bile soru çıkabilir.
 - İlk öğretmen kaydı yöneticisiz yazılır (`student/onay`). O bilgisayardaki standart bir kullanıcı, onay sorusu olmadan da bu dosyayı kendi seçtiği öğretmenle oluşturabilir; dosyayı yazarken açık tuttuğu tanıtıcıyla sonradan değiştirebilir. Bu, onay sorusuna "Onayla" demekten fazla yetki vermez. Yöneticinin yazdığı kayıt her zaman önce gelir.

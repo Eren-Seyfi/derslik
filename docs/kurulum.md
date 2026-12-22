@@ -6,7 +6,7 @@ Bu belge, programı okul bilgisayarlarına kuran kişi içindir. Windows 10 veya
 
 Önce öğretmen bilgisayarını, sonra öğrenci bilgisayarlarını kurun. Hepsinde aynı dosya kullanılır: `Sinif-Kurulum-<sürüm>-windows-amd64.exe` (ör. `Sinif-Kurulum-0.11.3-windows-amd64.exe`). Dosyalar [GitHub'daki son sürüm sayfasındadır](https://github.com/Eren-Seyfi/derslik/releases/latest). İndirilen dosyanın bozulmadığını görmek için komut isteminde `certutil -hashfile <dosya> SHA256` yazıp çıkan değeri sürümdeki `SHA256SUMS` dosyasındakiyle karşılaştırın.
 
-1. Dosyaya çift tıklayın ve Windows izin isteyince **Evet** deyin. Windows "kişisel bilgisayarınızı korudu" derse **Ek bilgi**, sonra **Yine de çalıştır**a basın. Program imzalı olmadığı için bu uyarı çıkar.
+1. Dosyaya çift tıklayın ve Windows izin isteyince **Evet** deyin. Windows "kişisel bilgisayarınızı korudu" derse **Ek bilgi**, sonra **Yine de çalıştır**a basın. Program imzalı olmadığı için bu uyarı çıkar. Kurulumdan sonra Windows Defender programı silerse bkz. [Windows Defender programı silerse](#windows-defender-programı-silerse).
 2. **Öğretmen bilgisayarı** veya **Öğrenci bilgisayarı**nı seçin.
 3. Öğretmen bilgisayarında program açılınca bir parola belirleyin. Bu parola unutulursa ve yedek yoksa bütün öğrenci bilgisayarlarının yeniden eşleştirilmesi gerekir. Parolayı giren Windows hesabı için program sonraki açılışlarda parola sormaz; o hesapla öğretmen programını açan herkes sınıfı yönetebilir. Başka bir Windows hesabıyla açılınca parola bir kez sorulur. Parolanın yeniden sorulması için programdaki **Oturumu kapat**a basın.
 
@@ -179,6 +179,19 @@ Windows'un **Yüklü uygulamalar** listesinden **Sınıf Yönetimi**ni kaldırı
 
 - Öğrenci bilgisayarında kimlik ve eşleşme de silinir. Öğretmen ekranında kalan eski kaydı elle silin.
 - Öğretmen bilgisayarında verilerin saklanıp saklanmayacağı sorulur. Silmeden önce yedek alın.
+
+## Windows Defender programı silerse
+
+Windows Defender kurulumdan sonra `C:\Program Files\Sinif\sinif.exe` dosyasını `Trojan:Win32/Wacatac.B!ml` diyerek karantinaya alabilir. Bu durumda program açılmaz. Adın sonundaki `!ml`, uyarının bilinen bir virüse değil Defender'ın tahminine dayandığını gösterir. Program imzalı değildir ve ekranı izleyip uzaktan kontrol ettiği için uzaktan erişim programlarına benzer; Defender bu yüzden yanılabilir. Program kendini Defender'dan gizlemez ve dışlama eklemez; izin verme kararı bilgisayarın yöneticisinindir.
+
+1. Önce dosyanın gerçekten bu programın dosyası olduğundan emin olun. Kurulum dosyasını yalnızca [GitHub'daki sürüm sayfasından](https://github.com/Eren-Seyfi/derslik/releases/latest) indirin. `certutil -hashfile <dosya> SHA256` ile bulduğunuz değeri sürümdeki `SHA256SUMS` dosyasıyla karşılaştırın. Değerler farklıysa dosyaya izin vermeyin.
+2. Dosyayı geri almak için yönetici hesabıyla **Windows Güvenliği** > **Virüs ve tehdit koruması** > **Koruma geçmişi**'ni açın. Karantinadaki `sinif.exe` kaydında **Eylemler** > **Geri yükle**'ye basın. Program en geç bir dakika içinde yeniden açılır.
+3. Dosya geri gelmiyorsa ya da kayıt silinmişse aynı kurulum dosyasını yeniden çalıştırıp güncellemeyi seçin. Kurulumdaki her adım yinelenebilir; rol, kimlik ve eşleşmeler korunur.
+4. Hatalı tespiti Microsoft'a bildirin: [microsoft.com/wdsi/filesubmission](https://www.microsoft.com/wdsi/filesubmission). Dosya olarak kurulum dosyasını gönderin, tespit adını yazın. Microsoft dosyayı temiz bulursa Defender'ın tanımları güncellenir ve dosya başka bilgisayarlarda da silinmez.
+
+Bütün laboratuvarda aynı sorun çıkıyorsa okulun BT yöneticisi kendi kararıyla Defender'a dışlama ekleyebilir. Bu, Grup İlkesi'nde (**Bilgisayar Yapılandırması** > **Yönetim Şablonları** > **Windows Bileşenleri** > **Microsoft Defender Virüsten Koruma** > **Dışlamalar** > **Yol Dışlamaları**) ya da Intune'da yapılır. Dışlamayı dar tutun: yalnızca `C:\Program Files\Sinif\sinif.exe` dosyasını ekleyin, klasörün tamamını eklemeyin. Yol dışlaması güncellemeden sonra da geçerli kalır. Dışlanan dosya taranmaz. Uzaktan güncellemeler yine de yayın anahtarıyla doğrulanır; bu denetim Defender'a bağlı değildir.
+
+Taşınabilir dosyalar (`Sinif-Ogretmen-…`, `Sinif-Ogrenci-…`) için de aynı adımlar geçerlidir. Bu dosyalar güncellenmez; dışlamaya dosyanın kendi yolunu yazın ve yeni sürümde yolu yenileyin.
 
 ## Bilmeniz gerekenler
 
