@@ -26,6 +26,7 @@ var trayText = map[student.Status]string{
 	student.StatusControlled: "Öğretmen bilgisayarı kontrol ediyor",
 	student.StatusRejected:   "Öğretmen bu bilgisayarı tanımıyor",
 	student.StatusUpdate:     "Güncelleme gerekli",
+	student.StatusUpdating:   "Güncelleme kuruluyor",
 }
 
 func runStudent(assets fs.FS, icon, trayIcon []byte, opts config.Options) error {
@@ -36,6 +37,7 @@ func runStudent(assets fs.FS, icon, trayIcon []byte, opts config.Options) error 
 	cast := &BroadcastPage{}
 	o := baseOptions(assets, icon, opts, "student", log, cast.serve)
 	store := student.Store{Dir: opts.StudentDir(), Portable: opts.Portable}
+	info := &InfoPage{store: store, portable: opts.Portable}
 	if config.DevBuild || opts.Portable { // setup does this on an installed computer
 		if err := createIdentity(store); err != nil {
 			return err
@@ -49,7 +51,7 @@ func runStudent(assets fs.FS, icon, trayIcon []byte, opts config.Options) error 
 		pair.Prepare = func() error { return createIdentity(store) }
 	}
 	o.Services = []application.Service{application.NewService(page), application.NewService(cast), application.NewService(pair),
-		application.NewService(lockPage), application.NewService(files)}
+		application.NewService(lockPage), application.NewService(files), application.NewService(info)}
 	// Starting the program again is how to get its window back. The scheduled
 	// task does so as well, but only to bring back a program that was closed.
 	o.SingleInstance.OnSecondInstanceLaunch = func(d application.SecondInstanceData) {
@@ -69,6 +71,7 @@ func runStudent(assets fs.FS, icon, trayIcon []byte, opts config.Options) error 
 	menu := app.NewMenu()
 	status := menu.Add(trayText[student.StatusSearching]).SetEnabled(false)
 	menu.Add("Öğretmenle eşleştir").OnClick(func(*application.Context) { window.invite() })
+	menu.Add("Bilgi").OnClick(func(*application.Context) { info.show() })
 	if config.Development() {
 		menu.AddSeparator()
 		menu.Add("Kapat (geliştirme sürümü)").OnClick(func(*application.Context) { app.Quit() })
@@ -84,6 +87,10 @@ func runStudent(assets fs.FS, icon, trayIcon []byte, opts config.Options) error 
 	agent.Inbox = inbox(opts)
 	files.open(app, agent.Inbox.Dir)
 	agent.Inbox.Notice = filesNotice{files}
+	info.open(app)
+	agent.Update = updateInbox(opts, info)
+	agent.OnUpdate = info.noteUpdate
+	info.request = agent.RequestUpdate
 	pair.OnPaired = func() {
 		agent.Wake()
 		window.closeSoon()
@@ -92,6 +99,7 @@ func runStudent(assets fs.FS, icon, trayIcon []byte, opts config.Options) error 
 		status.SetLabel(trayText[s])
 		menu.Update()
 		tray.SetTooltip(trayTitle + ": " + trayText[s])
+		info.noteStatus(s)
 	}
 	onStarted(app, func() {
 		go func() {

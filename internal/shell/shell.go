@@ -26,6 +26,11 @@ func Run(assets fs.FS, icon, trayIcon []byte, opts config.Options) error {
 		return prepareStudent(opts)
 	case opts.SavePairing != "":
 		return saveRequested(opts)
+	case opts.ApplyUpdate:
+		if err := applyUpdate(opts); err != nil {
+			return quiet{err} // SYSTEM's window would wait unseen
+		}
+		return nil
 	case opts.Role == config.RoleTeacher:
 		return runTeacher(assets, icon, opts)
 	default:
@@ -115,10 +120,15 @@ func studentLog(opts config.Options) *slog.Logger {
 // ErrDeclined means the person at the screen said no; they need no message.
 var ErrDeclined = errors.New("vazgeçildi")
 
+// quiet is an error no window may show: nobody would see it.
+type quiet struct{ error }
+
+func (q quiet) Unwrap() error { return q.error }
+
 // Fatal shows an error that happened before there was a window.
 func Fatal(err error) {
 	fmt.Fprintln(os.Stderr, err)
-	if !errors.Is(err, ErrDeclined) {
+	if !errors.Is(err, ErrDeclined) && !errors.As(err, new(quiet)) {
 		messageBox(err.Error())
 	}
 	os.Exit(1)

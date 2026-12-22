@@ -12,7 +12,6 @@ import (
 
 	"derslik/internal/backoff"
 	"derslik/internal/capture"
-	"derslik/internal/config"
 	"derslik/internal/discovery"
 	"derslik/internal/identity"
 	"derslik/internal/input"
@@ -31,6 +30,7 @@ const (
 	StatusControlled Status = "controlled"
 	StatusRejected   Status = "rejected"
 	StatusUpdate     Status = "update"
+	StatusUpdating   Status = "updating"
 )
 
 var (
@@ -60,6 +60,11 @@ type Agent struct {
 	Log       *slog.Logger
 	OnStatus  func(Status)
 
+	// AppVersion is the version told to the teacher; empty is config.Version.
+	AppVersion string
+	Update     UpdateInbox
+	OnUpdate   func(UpdateState)
+
 	// RecheckPairing is how often the pairing file is checked for changes.
 	RecheckPairing time.Duration
 	// LongWait follows a rejection or a version mismatch.
@@ -70,7 +75,8 @@ type Agent struct {
 	// PictureTimeout hides a broadcast that sends nothing.
 	PictureTimeout time.Duration
 
-	wake chan struct{}
+	wake    chan struct{}
+	request chan struct{}
 }
 
 // NewAgent fills in the production settings.
@@ -83,12 +89,22 @@ func NewAgent(store Store, hostname string, c capture.Capturer, inj input.Inject
 		Locker:         lk,
 		Seeker:         discovery.Seeker{Port: netguard.UDPPort, Policy: policy},
 		OnStatus:       func(Status) {},
+		OnUpdate:       func(UpdateState) {},
 		RecheckPairing: 2 * time.Second,
 		LongWait:       5 * time.Minute,
 		Wait:           backoff.Reconnect,
 		InputTimeout:   inputTimeout,
 		PictureTimeout: pictureTimeout,
 		wake:           make(chan struct{}, 1),
+		request:        make(chan struct{}, 1),
+	}
+}
+
+// RequestUpdate asks the teacher to offer its update again.
+func (a *Agent) RequestUpdate() {
+	select {
+	case a.request <- struct{}{}:
+	default:
 	}
 }
 
@@ -245,22 +261,18 @@ func (a *Agent) session(ctx context.Context, c *transport.Conn) error {
 	defer c.CloseNow()
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	if err := c.Send(ctx, protocol.Hello{Protocol: protocol.Version, AppVersion: config.Version, Hostname: a.Hostname}); err != nil {
+	hello := protocol.Hello{Protocol: protocol.Version, AppVersion: a.appVersion(), Hostname: a.Hostname, LastUpdate: a.Update.lastOutcome()}
+	if err := c.Send(ctx, hello); err != nil {
 		return sessionError(err)
 	}
 	welcome, err := transport.RecvMessage[protocol.Welcome](ctx, c)
 	if err != nil {
 		return sessionError(err)
 	}
-	if welcome.Protocol != protocol.Version {
-		return errUpdate
-	}
 	go func() {
 		c.KeepAlive(ctx)
 		cancel()
 	}()
-	a.OnStatus(StatusConnected)
-	a.Log.Info("öğretmene bağlanıldı")
 
 	// One watch at a time: stop waits for the indicator to go away before the
 	// next watch may show it again.
@@ -268,7 +280,19 @@ func (a *Agent) session(ctx context.Context, c *transport.Conn) error {
 	var cast *broadcast
 	held := &lock{locker: a.Locker, conn: c, log: a.Log}
 	files := &receiver{inbox: a.Inbox, conn: c, log: a.Log}
+	update := &updater{inbox: a.Update, conn: c, log: a.Log, version: hello.AppVersion,
+		busy: func() bool { return held.id != 0 || cast != nil }, notify: a.noteUpdate}
 	defer files.stop() // after the deferred cancel below: nothing waits on the network
+	defer update.stop()
+	update.greet(welcome.AppVersion)
+	go a.sendRequests(ctx, c)
+	if welcome.Protocol != protocol.Version {
+		// A teacher of another protocol may only update us.
+		a.OnStatus(StatusUpdate)
+		return update.updateOnly(ctx, c)
+	}
+	a.OnStatus(StatusConnected)
+	a.Log.Info("öğretmene bağlanıldı")
 	defer func() {
 		cancel() // a hanging send must not keep keys pressed or a window up
 		now.stop()
@@ -290,6 +314,11 @@ func (a *Agent) session(ctx context.Context, c *transport.Conn) error {
 			continue
 		case *protocol.Chunk:
 			if err := files.chunk(ctx, f); err != nil {
+				return err
+			}
+			continue
+		case *protocol.UpdateChunk:
+			if err := update.chunk(ctx, f); err != nil {
 				return err
 			}
 			continue
@@ -344,11 +373,36 @@ func (a *Agent) session(ctx context.Context, c *transport.Conn) error {
 			}
 		case protocol.FilesCancel:
 			files.cancel(m)
+		case protocol.UpdateOffer, protocol.UpdateEnd, protocol.UpdateCancel:
+			if err := update.handle(ctx, m); err != nil {
+				return err
+			}
 		case protocol.BroadcastStop:
 			if cast != nil && m.BroadcastID == cast.id {
 				cast.stop()
 				cast = nil
 			}
+		}
+	}
+}
+
+// noteUpdate passes the update state on; an update being installed is also
+// the agent's status.
+func (a *Agent) noteUpdate(s UpdateState) {
+	a.OnUpdate(s)
+	if s.State == UpdateInstallingState {
+		a.OnStatus(StatusUpdating)
+	}
+}
+
+// sendRequests passes RequestUpdate on to the teacher of this session.
+func (a *Agent) sendRequests(ctx context.Context, c frameConn) {
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-a.request:
+			c.Send(ctx, protocol.UpdateRequest{})
 		}
 	}
 }

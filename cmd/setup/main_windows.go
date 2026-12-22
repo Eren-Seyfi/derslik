@@ -62,9 +62,18 @@ func main() {
 	if err != nil {
 		fail(args, err, exitFailed)
 	}
+	writeResult(args, nil)
+}
+
+// writeResult tells the update task's student program how it went.
+func writeResult(args setup.Args, err error) {
+	if args.Result != "" {
+		setup.WriteResult(args.Result, config.Version, err)
+	}
 }
 
 func fail(args setup.Args, err error, code int) {
+	writeResult(args, err)
 	if !args.Silent && !errors.Is(err, errCancelled) {
 		show(dialog{icon: iconError, title: "İşlem tamamlanamadı", text: err.Error(), common: buttonClose})
 	}

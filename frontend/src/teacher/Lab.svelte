@@ -6,6 +6,8 @@
   import type { Classroom } from "./classroom.svelte";
   import DeviceEdit from "./DeviceEdit.svelte";
   import DeviceTile from "./DeviceTile.svelte";
+  import Info from "./Info.svelte";
+  import { newerStudent } from "./info";
   import RemoveDevice from "./RemoveDevice.svelte";
   import Scan from "./Scan.svelte";
   import SendFiles from "./SendFiles.svelte";
@@ -32,6 +34,8 @@
   let backingUp = $state(false);
   let sending = $state(false);
   let signingOut = $state(false);
+  let showingInfo = $state(false);
+  const warning = $derived(room.update ? newerStudent(room.update) : "");
   let removing = $state.raw<DeviceView>();
   let editingId = $state("");
   // Follows the list from Go, so the dialog shows the device as it is now.
@@ -151,10 +155,17 @@
     <button onclick={() => (adding = "scan")}>Ağı tara</button>
     <button onclick={() => (adding = "address")}>Cihaz ekle</button>
     <button onclick={() => (backingUp = true)} disabled={devices.length === 0}>Yedek al</button>
+    <button onclick={() => (showingInfo = true)}>Bilgi</button>
     <button onclick={() => (signingOut = true)} title="Parola yeniden sorulur">Oturumu kapat</button>
   </nav>
 
-  {#if room.error}
+  {#if warning}
+    <div class="notice" role="status">
+      <p>{warning}</p>
+      <button onclick={() => (showingInfo = true)}>Bilgi</button>
+    </div>
+  {/if}
+  {#if room.error && !showingInfo}
     <div class="problem" role="alert">
       <p class="error">{room.error}</p>
       <button onclick={() => (room.error = "")}>Kapat</button>
@@ -206,6 +217,9 @@
 {:else if adding === "address"}
   <AddByAddress onclose={() => (adding = "")} />
 {/if}
+{#if showingInfo}
+  <Info {room} onclose={() => (showingInfo = false)} />
+{/if}
 {#if backingUp}
   <Backup onclose={() => (backingUp = false)} devPassword={room.state?.devPassword ?? ""} />
 {/if}
@@ -255,6 +269,7 @@
   .send { display: flex; align-items: center; gap: 0.4rem; }
   .send svg { width: 1.15rem; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 
+  .notice { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: 0.6rem 1.5rem; background: #f6ecc8; }
   .problem { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: 0.6rem 1.5rem; background: #f7e3e0; }
   .empty { margin: auto; display: grid; justify-items: center; gap: 0.6rem; padding: 2rem; text-align: center; }
   .empty p { max-width: 34rem; }

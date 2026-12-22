@@ -10,6 +10,7 @@ import (
 	"derslik/internal/capture"
 	"derslik/internal/config"
 	"derslik/internal/netguard"
+	"derslik/internal/release"
 	"derslik/internal/teacher"
 )
 
@@ -61,10 +62,21 @@ func pickSend(app *application.App, window application.Window, folder bool) ([]s
 	return paths, err
 }
 
+// pickUpdate asks for an update file.
+func pickUpdate(app *application.App, window application.Window) (string, error) {
+	path, err := app.Dialog.OpenFile().SetTitle("Güncelleme dosyasını seçin").AddFilter("Sınıf güncellemesi", "*"+release.Extension).
+		AttachToWindow(window).PromptForSingleSelection()
+	if err != nil && strings.Contains(err.Error(), "cancelled") {
+		return "", nil
+	}
+	return path, err
+}
+
 func runTeacher(assets fs.FS, icon []byte, opts config.Options) error {
 	log := openLog(filepath.Join(opts.TeacherDir(), "logs", "app.log"))
 	var app *application.App
 	var window *application.WebviewWindow
+	key, _ := release.Key()
 	svc, err := teacher.NewService(teacher.ServerConfig{
 		Dir:         opts.TeacherDir(),
 		RememberDir: rememberDir(opts),
@@ -81,6 +93,13 @@ func runTeacher(assets fs.FS, icon []byte, opts config.Options) error {
 		Covered:     func() bool { return !window.IsVisible() || hiddenFromCapture(window.NativeWindow()) },
 		PickFile:    func(save bool, name string) (string, error) { return pickBackup(app, window, save, name) },
 		PickSend:    func(folder bool) ([]string, error) { return pickSend(app, window, folder) },
+		// Updates: a file signed with the release key, given to students of
+		// an older version and run here with administrator rights.
+		ReleaseKey:   key,
+		BuildMode:    releaseMode(),
+		Portable:     opts.Portable,
+		PickUpdate:   func() (string, error) { return pickUpdate(app, window) },
+		RunInstaller: startElevated,
 	})
 	if err != nil {
 		return err

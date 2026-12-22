@@ -94,7 +94,26 @@ Sessiz kurulumdan sonra öğrenci bilgisayarı öğretmenin listesinde görünü
 
 Yeni `SinifKurulum.exe` dosyasını çalıştırıp güncellemeyi seçin. Rol, kimlik, eşleşmeler ve cihaz listesi korunur. Açık program kapatılır, bu yüzden ders sırasında güncellemeyin.
 
-Öğretmen ve öğrenci bilgisayarlarını birlikte güncelleyin. Sürümler uyuşmazsa öğretmen ekranında "güncelleme gerekli" yazar.
+0.9.4 ve önceki sürümler uzaktan güncellenemez: her bilgisayarı bir kez bu yolla 0.10'a geçirin. Sonraki güncellemeler uzaktan yapılabilir.
+
+## Uzaktan güncelleme
+
+Güncelleme, programı geliştirenin imzaladığı tek bir `.sinifguncelleme` dosyasıdır. Program yalnızca kendi anahtarıyla imzalanmış ve kendisinden yeni bir sürümü kabul eder.
+
+Öğretmen bilgisayarında:
+
+1. Üstteki araç çubuğunda **Bilgi**'ye basın.
+2. **Güncelleme dosyası seç…** ile dosyayı seçin.
+3. Dosya bu bilgisayardan yeniyse **Bu bilgisayarı güncelle**'ye basın. Windows yönetici izni sorar; kurulum bitince programı yeniden açın.
+4. Program yeni sürümle açıldığında seçtiğiniz dosya hazırdır. Eski sürümdeki öğrenciler bağlandıklarında güncellemeyi kendiliğinden alır; o sırada bağlı olanlar için **Öğrencileri güncelle**'ye basın.
+
+Ders, yayın, kilit veya dosya gönderimi sürerken öğrenciler güncellenmez. Öğrenci kartında güncellemenin yüzdesi, sonra "Güncelleme kuruluyor" görünür; öğrenci programı birkaç saniye kapanıp yeni sürümle açılır. Başarısız olursa kartta nedeni yazar ve program kendiliğinden yeniden denemez: **Öğrencileri güncelle** yeniden dener.
+
+Bir öğrenci öğretmenden yeni sürümdeyse öğretmen ekranında uyarı çıkar; öğretmen bilgisayarını güncelleyin.
+
+Öğrenci, simgenin sağ tık menüsündeki **Bilgi** ile sürümünü ve son güncellemenin sonucunu görür, gerekirse **Öğretmenden güncelleme iste**'ye basar. Güncellemeyi öğrenci programı değil, kurulumun eklediği `SinifGuncelle` zamanlanmış görevi kurar.
+
+Taşınabilir `Ogretmen.exe` ve `Ogrenci.exe` uzaktan güncellenmez; yeni dosyaları elle dağıtın.
 
 ## Disk imajıyla kopyalanan bilgisayarlar
 

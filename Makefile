@@ -16,7 +16,13 @@ BUILD_MODE ?= production
 ifeq ($(filter $(BUILD_MODE),production development),)
 $(error BUILD_MODE "$(BUILD_MODE)" olamaz: production veya development yazın)
 endif
-MODE_FLAG = -X derslik/internal/config.BuildMode=$(BUILD_MODE)
+# Güncelleme dosyalarını imzalayan yayın anahtarı. Özel yarısı repoya girmez;
+# açık yarısı build/yayin.pub'dadır ve her derlemeye gömülür.
+RELEASE_KEY ?= $(HOME)/.config/sinif/yayin-anahtari
+RELEASE_PUB := $(shell cat build/yayin.pub 2>/dev/null)
+KEY_FLAG    := -X derslik/internal/release.PublicKey=$(RELEASE_PUB)
+VERSION     := $(shell sed -n 's/^var Version = "\(.*\)"/\1/p' internal/config/config.go)
+MODE_FLAG = -X derslik/internal/config.BuildMode=$(BUILD_MODE) $(KEY_FLAG)
 
 # Bu bilgisayar ve burada çalışan deneme programı.
 HOST := $(if $(filter Darwin,$(shell uname -s)),macos,linux)
@@ -40,7 +46,7 @@ endif
 
 .DEFAULT_GOAL := yardim
 .NOTPARALLEL:
-.PHONY: yardim help build test dev check windows kurulum mode syso bindings frontend \
+.PHONY: yardim help build test dev check windows kurulum guncelleme yayin-anahtari mode syso bindings frontend \
 	build-linux build-windows build-macos test-linux test-windows test-macos vet-windows test-frontend \
 	dev-linux dev-windows dev-macos dev-run dev-teacher dev-student dev-pair $(WORDS)
 
@@ -60,6 +66,8 @@ yardim help:
 	@echo "make windows                kurulumsuz bin/Ogretmen.exe ve bin/Ogrenci.exe"
 	@echo "make kurulum                kurulum dosyası bin/kurulum/SinifKurulum.exe"
 	@echo "make check                  test + windows + kurulum"
+	@echo "make yayin-anahtari         güncellemeleri imzalayan anahtarı bir kez oluşturur"
+	@echo "make guncelleme             imzalı güncelleme dosyası bin/guncelleme/Sinif-<sürüm>.sinifguncelleme"
 	@echo "make dev-teacher            derlenmiş deneme programı: öğretmen"
 	@echo "make dev-student PC=pc2     derlenmiş deneme programı: öğrenci"
 	@echo "make dev-pair PC=pc2        derlenmiş deneme programı: eşleştirme penceresi"
@@ -92,7 +100,7 @@ GO_WINDOWS = CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -tags pr
 # Kurulumsuz çalışan kopya: rol dosyanın içindedir.
 GO_PORTABLE = CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -tags production -ldflags "-s -w -H windowsgui $(MODE_FLAG) -X derslik/internal/config.PortableRole=$(1)"
 # Wails'in macOS'taki cgo'suz (purego, deneysel) arka ucu: Linux'ta da derlenir.
-GO_MACOS = CGO_ENABLED=0 GOOS=darwin GOARCH=$(1) go build -tags $(DEV_TAGS),purego -o bin/macos/sinif-dev-$(1) .
+GO_MACOS = CGO_ENABLED=0 GOOS=darwin GOARCH=$(1) go build -tags $(DEV_TAGS),purego -ldflags "$(KEY_FLAG)" -o bin/macos/sinif-dev-$(1) .
 
 build: $(or $(PLATFORMS:%=build-%),build-windows)
 
@@ -100,7 +108,7 @@ build-linux: frontend
 ifneq ($(HOST),linux)
 	$(error Linux programı yalnızca Linux'ta derlenir (GTK ve WebKitGTK gerekir))
 endif
-	go build -tags $(DEV_TAGS) -o bin/sinif-dev .
+	go build -tags $(DEV_TAGS) -ldflags "$(KEY_FLAG)" -o bin/sinif-dev .
 
 build-windows: frontend mode syso
 	rm -f bin/*.exe
@@ -192,19 +200,42 @@ PAYLOAD    := cmd/setup/payload
 # Microsoft'un "Evergreen Standalone Installer x64" dosyası. Repoya girmez; kurulum belgesine bakın.
 WEBVIEW2   := build/webview2/MicrosoftEdgeWebView2RuntimeInstallerX64.exe
 
-# Kurulum dosyası bin/kurulum/ altına çıkar. Kurulum programı iki kez derlenir:
-# boş hali kaldir.exe, dolu hali SinifKurulum.exe olur. Ara dosyalar payload'da kalmaz.
-kurulum: frontend mode syso
+# Kurulum dosyası $(1)/SinifKurulum.exe olur; $(2) "evet" ise WebView2'yi de içerir.
+# Kurulum programı iki kez derlenir: boş hali kaldir.exe, dolu hali
+# SinifKurulum.exe olur. Ara dosyalar payload'da kalmaz.
+define SETUP
 	wails3 generate syso -arch amd64 -icon build/icon.ico -manifest build/kurulum.exe.manifest -info build/kurulum.json -out cmd/setup/rsrc_windows_amd64.syso
 	rm -f $(PAYLOAD)/*.exe
-	rm -rf bin/kurulum
-	mkdir -p bin/kurulum
-	$(GO_WINDOWS) -o bin/kurulum/kaldir.exe ./cmd/setup
-	mv bin/kurulum/kaldir.exe $(PAYLOAD)/kaldir.exe
+	rm -rf $(1)
+	mkdir -p $(1)
+	$(GO_WINDOWS) -o $(1)/kaldir.exe ./cmd/setup
+	mv $(1)/kaldir.exe $(PAYLOAD)/kaldir.exe
 	$(GO_WINDOWS) -o $(PAYLOAD)/sinif.exe .
-	if [ -f $(WEBVIEW2) ]; then cp $(WEBVIEW2) $(PAYLOAD)/webview2.exe; fi
-	$(GO_WINDOWS) -o bin/kurulum/SinifKurulum.exe ./cmd/setup
+	if [ "$(2)" = evet ] && [ -f $(WEBVIEW2) ]; then cp $(WEBVIEW2) $(PAYLOAD)/webview2.exe; fi
+	$(GO_WINDOWS) -o $(1)/SinifKurulum.exe ./cmd/setup
 	rm -f $(PAYLOAD)/*.exe
+endef
+
+kurulum: frontend mode syso
+	$(call SETUP,bin/kurulum,evet)
 	@[ -f $(WEBVIEW2) ] || echo "UYARI: WebView2 eklenmedi ($(WEBVIEW2) yok). WebView2'si olmayan bilgisayara kurulum yapılamaz."
+	@[ -n "$(RELEASE_PUB)" ] || echo "UYARI: build/yayin.pub yok; bu program uzaktan güncelleme almaz (make yayin-anahtari)."
+
+## Uzaktan güncelleme
+
+# Bir kez çalıştırılır. Anahtarı yedekleyin: kaybolursa uzaktan güncelleme biter.
+yayin-anahtari:
+	@if [ -e "$(RELEASE_KEY)" ]; then echo "Anahtar zaten var: $(RELEASE_KEY)"; exit 1; fi
+	go run ./cmd/release anahtar "$(RELEASE_KEY)" > build/yayin.pub
+	@echo "Yayın anahtarı: $(RELEASE_KEY). Yedekleyin ve repoya koymayın."
+	@echo "Açık anahtar build/yayin.pub'a yazıldı; repoya ekleyin. Bundan sonraki derlemeler güncelleme alır."
+
+# WebView2'siz kurulum dosyası, yayın anahtarıyla imzalanır.
+guncelleme: frontend mode syso
+	@[ -f "$(RELEASE_KEY)" ] || { echo "Yayın anahtarı yok: $(RELEASE_KEY). make yayin-anahtari ile oluşturun ve yedekleyin."; exit 1; }
+	@[ -n "$(RELEASE_PUB)" ] || { echo "build/yayin.pub yok: güncellenen program sonraki güncellemeyi alamazdı."; exit 1; }
+	$(call SETUP,bin/guncelleme,hayir)
+	go run ./cmd/release paketle -key "$(RELEASE_KEY)" -version $(VERSION) -mode $(BUILD_MODE) -in bin/guncelleme/SinifKurulum.exe -out bin/guncelleme/Sinif-$(VERSION).sinifguncelleme
+	rm -f bin/guncelleme/SinifKurulum.exe
 
 check: test build-windows kurulum

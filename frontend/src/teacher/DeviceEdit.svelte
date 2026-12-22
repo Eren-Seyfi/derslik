@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { DeviceView } from "../../bindings/derslik/internal/teacher";
   import Dialog from "../shared/Dialog.svelte";
+  import { tileUpdate } from "./info";
   import { dated, seen } from "./when";
 
   let { device, error, onrename, onremove, onclose }: {
@@ -19,6 +20,7 @@
   const id = $props.id();
 
   const on = $derived(device.status !== "offline" && device.status !== "update");
+  const updating = $derived(tileUpdate(device.update));
 
   async function save(event: SubmitEvent) {
     event.preventDefault();
@@ -48,6 +50,12 @@
       <dd class={{ on }}>{on ? "Çevrimiçi" : device.status === "update" ? "Güncelleme gerekli" : "Çevrimdışı"}</dd>
       <dt>Kullanıcı</dt>
       <dd>{device.hostname}</dd>
+      <dt>Sürüm</dt>
+      <dd>{device.version || "Henüz bilinmiyor"}</dd>
+      {#if updating}
+        <dt>Güncelleme</dt>
+        <dd class={{ failed: device.update.state === "failed" }}>{updating}</dd>
+      {/if}
       <dt>IP adresi</dt>
       <dd>{device.address || "Henüz bilinmiyor"}</dd>
       {#if !on && device.seenAt > 0}
@@ -87,6 +95,7 @@
   dt { color: var(--ink-soft); }
   dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
   dd.on { color: var(--on); font-weight: 600; }
+  dd.failed { color: var(--alarm); }
   .print { font-variant-numeric: tabular-nums; }
   .actions { display: flex; gap: 0.5rem; }
   .remove { margin-right: auto; border-color: var(--alarm); background: none; color: var(--alarm); }

@@ -75,6 +75,9 @@ func DecodeBinary(dir Direction, data []byte) (Binary, error) {
 	if dir == FromTeacher && len(data) > 1 && data[0] == frameFormat && data[1] == chunkKind {
 		return decodeChunk(data)
 	}
+	if dir == FromTeacher && len(data) > 1 && data[0] == frameFormat && data[1] == updateChunkKind {
+		return decodeUpdateChunk(data)
+	}
 	f, err := DecodeFrame(dir, data)
 	if err != nil {
 		return nil, err

@@ -24,12 +24,17 @@ func TestParseArgs(t *testing.T) {
 		{"/s /role=Teacher", Args{Silent: true, Role: config.RoleTeacher}},
 		{"/S /ROLE=student /IMAGE", Args{Silent: true, Role: config.RoleStudent, Image: true}},
 		{"/UNINSTALL /S /PURGE", Args{Silent: true, Remove: true, Purge: true}},
+		{`/S /RESULT=C:\x y\son.json`, Args{Silent: true, Result: `C:\x y\son.json`}},
 	} {
-		if got, err := ParseArgs(strings.Fields(c.in)); err != nil || got != c.want {
+		in := strings.Fields(c.in)
+		if strings.Contains(c.in, "RESULT") {
+			in = []string{"/S", strings.TrimPrefix(c.in, "/S ")}
+		}
+		if got, err := ParseArgs(in); err != nil || got != c.want {
 			t.Errorf("%q: %+v, %v", c.in, got, err)
 		}
 	}
-	for _, bad := range []string{"/ROLE", "/ROLE=admin", "/X", "/IMAGE", "/IMAGE /ROLE=teacher", "/PURGE", "/UNINSTALL /ROLE=student", "student"} {
+	for _, bad := range []string{"/ROLE", "/ROLE=admin", "/X", "/IMAGE", "/IMAGE /ROLE=teacher", "/PURGE", "/UNINSTALL /ROLE=student", "student", "/RESULT=C:\\x.json", "/S /RESULT=", "/S /RESULT=x.json", "/S /UNINSTALL /RESULT=C:\\x.json"} {
 		if _, err := ParseArgs(strings.Fields(bad)); err == nil {
 			t.Errorf("accepted %q", bad)
 		}
@@ -60,8 +65,8 @@ func TestUpdateKeepsRole(t *testing.T) {
 	}
 }
 
-func TestTaskXML(t *testing.T) {
-	raw := taskXML(`C:\Program Files\A & B\sinif.exe`)
+func decodeTask(t *testing.T, raw []byte) string {
+	t.Helper()
 	if raw[0] != 0xFF || raw[1] != 0xFE || len(raw)%2 != 0 {
 		t.Fatal("not UTF-16")
 	}
@@ -69,7 +74,11 @@ func TestTaskXML(t *testing.T) {
 	for i := 2; i < len(raw); i += 2 {
 		units = append(units, binary.LittleEndian.Uint16(raw[i:]))
 	}
-	text := string(utf16.Decode(units))
+	return strings.Replace(string(utf16.Decode(units)), "UTF-16", "UTF-8", 1)
+}
+
+func TestTaskXML(t *testing.T) {
+	text := decodeTask(t, taskXML(`C:\Program Files\A & B\sinif.exe`))
 	var task struct {
 		Triggers struct {
 			Logon struct {
@@ -91,7 +100,7 @@ func TestTaskXML(t *testing.T) {
 			Exec struct{ Command, Arguments string }
 		}
 	}
-	if err := xml.Unmarshal([]byte(strings.Replace(text, "UTF-16", "UTF-8", 1)), &task); err != nil {
+	if err := xml.Unmarshal([]byte(text), &task); err != nil {
 		t.Fatal(err)
 	}
 	r, s, p, e := task.Triggers.Logon, task.Settings, task.Principals.Principal, task.Actions.Exec
@@ -99,6 +108,37 @@ func TestTaskXML(t *testing.T) {
 		s.MultipleInstancesPolicy != "IgnoreNew" || s.ExecutionTimeLimit != "PT0S" || s.DisallowStartIfOnBatteries || s.StopIfGoingOnBatteries ||
 		p.GroupId != "S-1-5-32-545" || p.RunLevel != "LeastPrivilege" ||
 		e.Command != `C:\Program Files\A & B\sinif.exe` || e.Arguments != "--background" {
+		t.Fatalf("%+v", task)
+	}
+}
+
+// The update task runs as SYSTEM: at start-up, every 15 minutes, and when the
+// student program asks. Users may start it, not change it.
+func TestUpdateTaskXML(t *testing.T) {
+	text := decodeTask(t, updateTaskXML(`C:\Program Files\Sinif\sinif.exe`))
+	var task struct {
+		RegistrationInfo struct{ SecurityDescriptor string }
+		Triggers         struct {
+			Boot *struct{} `xml:"BootTrigger"`
+			Time struct {
+				Repetition struct{ Interval string }
+			} `xml:"TimeTrigger"`
+		}
+		Principals struct {
+			Principal struct{ UserId, RunLevel string }
+		}
+		Settings struct{ MultipleInstancesPolicy, ExecutionTimeLimit string }
+		Actions  struct {
+			Exec struct{ Command, Arguments string }
+		}
+	}
+	if err := xml.Unmarshal([]byte(text), &task); err != nil {
+		t.Fatal(err)
+	}
+	p, e := task.Principals.Principal, task.Actions.Exec
+	if task.RegistrationInfo.SecurityDescriptor != taskSDDL || task.Triggers.Boot == nil || task.Triggers.Time.Repetition.Interval != "PT15M" ||
+		p.UserId != "S-1-5-18" || p.RunLevel != "HighestAvailable" || task.Settings.MultipleInstancesPolicy != "IgnoreNew" ||
+		task.Settings.ExecutionTimeLimit != "PT10M" || e.Command != `C:\Program Files\Sinif\sinif.exe` || e.Arguments != "--apply-update" {
 		t.Fatalf("%+v", task)
 	}
 }
@@ -136,6 +176,9 @@ func TestRemovals(t *testing.T) {
 	kept, err := removals(data, true)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if !slices.Contains(kept, filepath.Join(data, UpdateWorkDir)) {
+		t.Errorf("the update folder stays: %v", kept)
 	}
 	for _, name := range gone {
 		if !slices.Contains(kept, filepath.Join(teacher, name)) {

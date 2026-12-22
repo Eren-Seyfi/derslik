@@ -9,6 +9,7 @@ const views: Record<string, () => Promise<{ default: Component }>> = {
   broadcast: () => import("./student/Broadcast.svelte"),
   lock: () => import("./student/Lock.svelte"),
   files: () => import("./student/Files.svelte"),
+  info: () => import("./student/Info.svelte"),
 };
 
 const load = views[new URLSearchParams(location.search).get("view") ?? ""];

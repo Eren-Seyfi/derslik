@@ -22,6 +22,7 @@ type Args struct {
 	Image  bool        // /IMAGE: for a disk image, so without an identity
 	Remove bool        // /UNINSTALL
 	Purge  bool        // /PURGE: also delete the teacher's identity and devices
+	Result string      // /RESULT=<path>: write how it went there; the update task asks for it
 }
 
 func ParseArgs(args []string) (Args, error) {
@@ -43,6 +44,11 @@ func ParseArgs(args []string) (Args, error) {
 			a.Remove = true
 		case "/PURGE":
 			a.Purge = true
+		case "/RESULT":
+			if !windowsAbs(value) {
+				return a, errors.New("/RESULT tam bir dosya yolu ister.")
+			}
+			a.Result = value
 		default:
 			return a, fmt.Errorf("Bilinmeyen seçenek: %s", arg)
 		}
@@ -54,8 +60,15 @@ func ParseArgs(args []string) (Args, error) {
 		return a, errors.New("/PURGE yalnızca /UNINSTALL ile kullanılır.")
 	case a.Image && a.Role != config.RoleStudent:
 		return a, errors.New("/IMAGE yalnızca /ROLE=student ile kullanılır.")
+	case a.Result != "" && (!a.Silent || a.Remove):
+		return a, errors.New("/RESULT yalnızca sessiz kurulumda kullanılır.")
 	}
 	return a, nil
+}
+
+// windowsAbs reports whether p is a full path such as C:\x.json.
+func windowsAbs(p string) bool {
+	return len(p) > 3 && (p[0]|0x20 >= 'a' && p[0]|0x20 <= 'z') && p[1] == ':' && p[2] == '\\'
 }
 
 // Installed is what is on this computer already. The zero value means nothing.
@@ -147,11 +160,84 @@ func taskXML(exe string) []byte {
   </Actions>
 </Task>
 `
-	out := []byte{0xFF, 0xFE} // UTF-16 with a byte order mark, as schtasks writes it
+	return taskFile(text)
+}
+
+// taskFile is UTF-16 with a byte order mark, as schtasks writes it.
+func taskFile(text string) []byte {
+	out := []byte{0xFF, 0xFE}
 	for _, u := range utf16.Encode([]rune(strings.ReplaceAll(text, "\n", "\r\n"))) {
 		out = binary.LittleEndian.AppendUint16(out, u)
 	}
 	return out
+}
+
+// UpdateWorkDir, below the data folder, is where the update task checks and
+// runs an update. Only administrators may write it.
+const UpdateWorkDir = "guncelleme"
+
+// updateTaskName runs updateTaskXML.
+const updateTaskName = "SinifGuncelle"
+
+// updateTaskXML describes the task that installs an update the student
+// program took from its teacher. It runs as SYSTEM, at start-up and every 15
+// minutes in case nobody started it, and when the student program asks. It
+// does nothing without a staged update.
+func updateTaskXML(exe string) []byte {
+	var path strings.Builder
+	xml.EscapeText(&path, []byte(exe))
+	return taskFile(`<?xml version="1.0" encoding="UTF-16"?>
+<Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
+  <RegistrationInfo>
+    <Description>Sınıf yönetiminin öğretmenden gelen, imzası doğrulanmış güncellemesini kurar.</Description>
+    <SecurityDescriptor>` + taskSDDL + `</SecurityDescriptor>
+  </RegistrationInfo>
+  <Triggers>
+    <BootTrigger>
+      <Enabled>true</Enabled>
+    </BootTrigger>
+    <TimeTrigger>
+      <StartBoundary>2026-01-01T00:00:00</StartBoundary>
+      <Repetition>
+        <Interval>PT15M</Interval>
+        <StopAtDurationEnd>false</StopAtDurationEnd>
+      </Repetition>
+      <Enabled>true</Enabled>
+    </TimeTrigger>
+  </Triggers>
+  <Principals>
+    <Principal id="System">
+      <UserId>S-1-5-18</UserId>
+      <RunLevel>HighestAvailable</RunLevel>
+    </Principal>
+  </Principals>
+  <Settings>
+    <MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>
+    <DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>
+    <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>
+    <AllowHardTerminate>true</AllowHardTerminate>
+    <StartWhenAvailable>true</StartWhenAvailable>
+    <RunOnlyIfNetworkAvailable>false</RunOnlyIfNetworkAvailable>
+    <IdleSettings>
+      <StopOnIdleEnd>false</StopOnIdleEnd>
+      <RestartOnIdle>false</RestartOnIdle>
+    </IdleSettings>
+    <AllowStartOnDemand>true</AllowStartOnDemand>
+    <Enabled>true</Enabled>
+    <Hidden>false</Hidden>
+    <RunOnlyIfIdle>false</RunOnlyIfIdle>
+    <WakeToRun>false</WakeToRun>
+    <ExecutionTimeLimit>PT10M</ExecutionTimeLimit>
+    <Priority>7</Priority>
+  </Settings>
+  <Actions Context="System">
+    <Exec>
+      <Command>` + path.String() + `</Command>
+      <Arguments>--apply-update</Arguments>
+    </Exec>
+  </Actions>
+</Task>
+`)
 }
 
 // firewallRules are netsh argument lists: only this program, only these ports,
@@ -187,6 +273,6 @@ func removals(data string, keepTeacher bool) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	return append([]string{filepath.Join(data, "role.json"), filepath.Join(data, string(config.RoleStudent)),
+	return append([]string{filepath.Join(data, "role.json"), filepath.Join(data, string(config.RoleStudent)), filepath.Join(data, UpdateWorkDir),
 		filepath.Join(teacher, config.RememberGeneration)}, legacy...), nil
 }

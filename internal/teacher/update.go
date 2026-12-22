@@ -1,0 +1,292 @@
+package teacher
+
+import (
+	"crypto/ed25519"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"derslik/internal/config"
+	"derslik/internal/release"
+)
+
+// The update file the teacher picked lies in the teacher folder, which every
+// user of this computer may write. It counts for nothing until its signature
+// does, each time it is used.
+type updateFile struct {
+	path string
+	h    release.Header
+}
+
+var (
+	errOlderUpdate = fmt.Errorf("Bu dosya bu bilgisayardaki sürümden eski. (%w)", release.ErrNotNewer)
+	errNoKey       = errors.New("Bu program yayın anahtarı olmadan derlenmiş; uzaktan güncelleme kapalı.")
+)
+
+// checkUpdate verifies an update file and says whether this computer, at
+// version own, may hold it: the same version to hand out, or a newer one to
+// install first.
+func checkUpdate(path string, key ed25519.PublicKey, mode, own string) (release.Header, error) {
+	if len(key) == 0 {
+		return release.Header{}, errNoKey
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return release.Header{}, err
+	}
+	defer f.Close()
+	fi, err := f.Stat()
+	if err != nil {
+		return release.Header{}, err
+	}
+	if !fi.Mode().IsRegular() {
+		return release.Header{}, release.ErrFormat
+	}
+	h, _, err := release.Verify(f, fi.Size(), key)
+	if err != nil {
+		return h, err
+	}
+	if err := release.Check(h, "0.0.0", mode); err != nil {
+		return h, err
+	}
+	if h.Version != own && !release.Newer(h.Version, own) {
+		return h, errOlderUpdate
+	}
+	return h, nil
+}
+
+// chooseUpdate keeps the file at src in dir, in place of any other.
+func chooseUpdate(dir, src string, key ed25519.PublicKey, mode, own string) (*updateFile, error) {
+	h, err := checkUpdate(src, key, mode, own)
+	if err != nil {
+		return nil, err
+	}
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return nil, err
+	}
+	name := "Sinif-" + h.Version + release.Extension
+	dst := filepath.Join(dir, name)
+	tmp, err := os.CreateTemp(dir, ".yeni-*")
+	if err != nil {
+		return nil, err
+	}
+	defer os.Remove(tmp.Name())
+	in, err := os.Open(src)
+	if err != nil {
+		tmp.Close()
+		return nil, err
+	}
+	_, err = io.Copy(tmp, in)
+	in.Close()
+	if err = errors.Join(err, tmp.Close()); err != nil {
+		return nil, err
+	}
+	// What was checked may have changed since; check the copy again.
+	if h, err = checkUpdate(tmp.Name(), key, mode, own); err != nil {
+		return nil, err
+	}
+	if err := os.Rename(tmp.Name(), dst); err != nil {
+		return nil, err
+	}
+	entries, _ := os.ReadDir(dir)
+	for _, e := range entries {
+		if e.Name() != name {
+			os.RemoveAll(filepath.Join(dir, e.Name()))
+		}
+	}
+	return &updateFile{dst, h}, nil
+}
+
+// loadUpdate finds the file kept by chooseUpdate. One that is no longer fit is
+// removed.
+func loadUpdate(dir string, key ed25519.PublicKey, mode, own string) *updateFile {
+	entries, _ := os.ReadDir(dir)
+	for _, e := range entries {
+		path := filepath.Join(dir, e.Name())
+		if !strings.HasSuffix(e.Name(), release.Extension) {
+			continue
+		}
+		h, err := checkUpdate(path, key, mode, own)
+		if err != nil {
+			if !errors.Is(err, errNoKey) {
+				os.Remove(path)
+			}
+			continue
+		}
+		return &updateFile{path, h}
+	}
+	return nil
+}
+
+// installer copies the setup program out of the file into a new folder of
+// this user's and returns its path. The copy is checked, not the shared file.
+func (u *updateFile) installer(key ed25519.PublicKey) (exe string, cleanup func(), err error) {
+	dir, err := os.MkdirTemp("", "sinif-guncelleme-")
+	if err != nil {
+		return "", nil, err
+	}
+	cleanup = func() { os.RemoveAll(dir) }
+	defer func() {
+		if err != nil {
+			cleanup()
+		}
+	}()
+	copyPath := filepath.Join(dir, "guncelleme"+release.Extension)
+	if err := copyFile(u.path, copyPath); err != nil {
+		return "", nil, err
+	}
+	f, err := os.Open(copyPath)
+	if err != nil {
+		return "", nil, err
+	}
+	defer f.Close()
+	fi, err := f.Stat()
+	if err != nil {
+		return "", nil, err
+	}
+	h, body, err := release.Verify(f, fi.Size(), key)
+	if err != nil {
+		return "", nil, err
+	}
+	if h != u.h {
+		return "", nil, errors.New("Güncelleme dosyası değişmiş. Dosyayı yeniden seçin.")
+	}
+	exe = filepath.Join(dir, "SinifKurulum.exe")
+	out, err := os.OpenFile(exe, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o700)
+	if err != nil {
+		return "", nil, err
+	}
+	_, err = io.Copy(out, body)
+	if err = errors.Join(err, out.Close()); err != nil {
+		return "", nil, err
+	}
+	return exe, cleanup, nil
+}
+
+func copyFile(src, dst string) error {
+	in, err := os.Open(src)
+	if err != nil {
+		return err
+	}
+	defer in.Close()
+	out, err := os.OpenFile(dst, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+	if err != nil {
+		return err
+	}
+	_, err = io.Copy(out, io.LimitReader(in, release.MaxSize+1))
+	return errors.Join(err, out.Close())
+}
+
+// UpdateView is the information page of the teacher program.
+type UpdateView struct {
+	Own        string         `json:"own"`        // this program's version
+	Portable   bool           `json:"portable"`   // cannot update itself
+	Package    string         `json:"package"`    // version of the chosen file, empty if none
+	CanInstall bool           `json:"canInstall"` // the file is newer than this program
+	Newest     string         `json:"newest"`     // of a student, if newer than this program
+	Students   map[string]int `json:"students"`   // connected students by version
+	Busy       string         `json:"busy"`       // why students cannot be updated now
+	Enabled    bool           `json:"enabled"`    // built with a release key
+}
+
+func (s *Server) ownVersion() string { return config.Version }
+
+func (s *Server) buildMode() string {
+	if s.cfg.BuildMode == "" {
+		return release.ModeProduction
+	}
+	return s.cfg.BuildMode
+}
+
+// ChooseUpdate asks for an update file and keeps it.
+func (s *Server) ChooseUpdate() (UpdateView, error) {
+	if s.cfg.PickUpdate == nil {
+		return s.UpdateView(), errors.New("Dosya seçilemiyor.")
+	}
+	path, err := s.cfg.PickUpdate()
+	if err != nil || path == "" {
+		return s.UpdateView(), err
+	}
+	u, err := chooseUpdate(s.updateDir(), path, s.cfg.ReleaseKey, s.buildMode(), s.ownVersion())
+	if err != nil {
+		return s.UpdateView(), err
+	}
+	s.mu.Lock()
+	s.update = u
+	s.mu.Unlock()
+	s.cfg.Log.Info("güncelleme dosyası seçildi", "sürüm", u.h.Version)
+	s.cfg.OnChange()
+	return s.UpdateView(), nil
+}
+
+func (s *Server) updateDir() string { return filepath.Join(s.cfg.Dir, "guncelleme") }
+
+// InstallUpdate runs the setup program of a newer file on this computer. It
+// asks Windows for administrator rights and closes this program.
+func (s *Server) InstallUpdate() error {
+	if s.cfg.Portable {
+		return errors.New("Taşınabilir sürüm kendini güncellemez. Yeni Ogretmen.exe dosyasını kullanın.")
+	}
+	s.mu.Lock()
+	u := s.update
+	s.mu.Unlock()
+	if u == nil || !release.Newer(u.h.Version, s.ownVersion()) {
+		return errors.New("Bu bilgisayardan yeni bir güncelleme dosyası seçilmedi.")
+	}
+	if s.cfg.RunInstaller == nil {
+		return errors.New("Kurulum başlatılamıyor.")
+	}
+	exe, cleanup, err := u.installer(s.cfg.ReleaseKey)
+	if err != nil {
+		return err
+	}
+	if err := s.cfg.RunInstaller(exe); err != nil {
+		cleanup()
+		return err
+	}
+	s.cfg.Log.Info("güncelleme kuruluyor", "sürüm", u.h.Version)
+	return nil
+}
+
+// UpdateView describes versions for the information page.
+func (s *Server) UpdateView() UpdateView {
+	own := s.ownVersion()
+	v := UpdateView{Own: own, Portable: s.cfg.Portable, Students: map[string]int{}, Enabled: len(s.cfg.ReleaseKey) > 0}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.update != nil {
+		v.Package = s.update.h.Version
+		v.CanInstall = release.Newer(v.Package, own) && !s.cfg.Portable
+	}
+	count := func(version string) {
+		if version == "" {
+			return
+		}
+		v.Students[version]++
+		if release.Newer(version, own) && (v.Newest == "" || release.Newer(version, v.Newest)) {
+			v.Newest = version
+		}
+	}
+	for _, sess := range s.sessions {
+		count(sess.version)
+	}
+	for fp := range s.updateOnly {
+		count(s.versions[fp])
+	}
+	v.Busy = s.updateBusy()
+	return v
+}
+
+// updateBusy says why students cannot be updated now. The caller holds mu.
+func (s *Server) updateBusy() string {
+	switch {
+	case !s.lesson.IsZero(), s.broadcast != nil, s.lock.mode != LockOff, s.files != nil && s.filesActive():
+		return errUpdateBusy.Error()
+	}
+	return ""
+}
+
+var errUpdateBusy = errors.New("Ders, yayın, kilit veya dosya gönderimi sürerken öğrenciler güncellenemez.")

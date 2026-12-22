@@ -4,7 +4,7 @@ Okul bilgisayar laboratuvarları için yerel ağda çalışan sınıf yönetimi.
 
 Windows 10 ve 11 (64 bit) için yazılmıştır. Go, [Wails v3](https://v3.wails.io) ve Svelte 5 kullanır.
 
-> **Durum:** 0.9.4, deneme aşamasında. Uzaktan kontrol, yayın, kurulum dosyası, kilit, dosya gönderme ve beyaz tahta gerçek bir Windows laboratuvarında henüz denenmedi.
+> **Durum:** 0.10.0, deneme aşamasında. Uzaktan kontrol, yayın, kurulum dosyası, kilit, dosya gönderme, beyaz tahta ve uzaktan güncelleme gerçek bir Windows laboratuvarında henüz denenmedi.
 
 ## Özellikler
 
@@ -17,6 +17,7 @@ Windows 10 ve 11 (64 bit) için yazılmıştır. Go, [Wails v3](https://v3.wails
 | **Kilit** | Ekranları ya da yalnızca klavye ve fareyi kilitler. |
 | **Dosya gönderme** | Dosya ve klasörler bağlı bütün öğrencilerin `Belgeler\Sınıf` klasörüne gider. |
 | **Kolay bağlanma** | Öğretmen ağı tarar, bilgisayarları seçer; her öğrenci kendi ekranında onaylar. Kod yazılmaz. |
+| **Uzaktan güncelleme** | Öğretmen imzalı güncelleme dosyasını seçer; eski sürümdeki öğrenciler bağlanınca kendiliğinden güncellenir. **Bilgi** penceresi sürümleri gösterir. |
 | **Yedek** | Cihaz listesi ve öğretmen kimliği parolayla şifreli tek dosyada saklanır. |
 
 ### Gizlilik ve güvenlik
@@ -100,6 +101,8 @@ Diğer komutlar:
 | `make kurulum` | Kurulum dosyası: `bin/kurulum/SinifKurulum.exe` |
 | `make windows` | `make build windows` ile aynı |
 | `make check` | `make test`, Windows programları ve kurulum dosyası |
+| `make yayin-anahtari` | Güncellemeleri imzalayan anahtarı bir kez oluşturur (`~/.config/sinif/yayin-anahtari`, açık yarısı `build/yayin.pub`). Anahtarı yedekleyin, repoya koymayın. |
+| `make guncelleme` | İmzalı güncelleme dosyası: `bin/guncelleme/Sinif-<sürüm>.sinifguncelleme` |
 | `make dev-teacher` | Derlenmiş deneme programını öğretmen olarak açar |
 | `make dev-student PC=pc2` | Öğrenci olarak açar; her `PC` adı ayrı bir bilgisayar gibi davranır |
 | `make dev-pair PC=pc2` | Öğrencinin eşleştirme penceresini açar |

@@ -1,5 +1,6 @@
 <script lang="ts">
   import { DeviceFiles, DeviceLock, type DeviceView } from "../../bindings/derslik/internal/teacher";
+  import { tileUpdate } from "./info";
   import { seen } from "./when";
 
   let { device, picture, onenlarge, onedit, onmove }: {
@@ -29,12 +30,14 @@
 
   const lockFailed = $derived(device.lock === DeviceLock.DeviceLockFailed);
   const filesFailed = $derived(device.files === DeviceFiles.FilesFailed);
-  const failed = $derived(lockFailed || filesFailed);
+  const updating = $derived(tileUpdate(device.update));
+  const failed = $derived(lockFailed || filesFailed || device.update.state === "failed");
   const filesReason = $derived(filesReasons[device.filesReason] ?? device.filesReason);
   const state = $derived.by(() => {
     if (device.status === "offline") {
       return device.seenAt > 0 ? `Çevrimdışı · son görülme ${seen(device.seenAt)}` : "Henüz bağlanmadı";
     }
+    if (updating) return updating;
     if (lockFailed) return "Kilitlenemedi";
     if (filesFailed) return `Dosya alınamadı: ${filesReason}`;
     let text = states[device.status];
@@ -46,7 +49,7 @@
   const screenText = $derived.by(() => {
     switch (device.status) {
       case "offline": return "Bilgisayar kapalı ya da program açık değil";
-      case "update": return "Bu bilgisayardaki programı güncelleyin";
+      case "update": return device.update.state === "sending" ? "Güncelleme gönderiliyor" : "Bu bilgisayardaki programı güncelleyin";
       case "problem": return "Görüntü alınamıyor, yeniden denenecek";
       case "starting": return "Ekran bekleniyor";
       default: return "Ders başlayınca ekran burada görünür";
@@ -72,7 +75,7 @@
     <div class="text">
       <p class="state" role="status"><i aria-hidden="true"></i>{state}</p>
       <h3 title={device.name}>{device.name}</h3>
-      <p class="address">{device.address || "IP adresi henüz bilinmiyor"}</p>
+      <p class="address">{device.address || "IP adresi henüz bilinmiyor"}{#if device.version}<span class="version">sürüm {device.version}</span>{/if}</p>
     </div>
     <button class="edit" onclick={onedit} onkeydown={keys} aria-label={`${device.name} cihazını düzenle`}
       title="Düzenle. Sırayı değiştirmek için kartı sürükleyin veya Alt ile ok tuşlarını kullanın.">
@@ -128,6 +131,7 @@
     white-space: nowrap;
   }
   .address { margin: 0; font-size: 0.85rem; color: var(--ink-soft); font-variant-numeric: tabular-nums; }
+  .version { margin-left: 0.6rem; }
   .edit { flex: none; padding: 0.4rem; border-color: transparent; background: none; color: var(--ink-soft); line-height: 0; }
   .edit:hover { border-color: var(--line); color: var(--ink); }
   svg { width: 1.1rem; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }

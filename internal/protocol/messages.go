@@ -13,7 +13,7 @@ import (
 )
 
 // Version changes whenever the two sides can no longer talk to each other.
-const Version = 6
+const Version = 7
 
 const (
 	MaxText  = 16 << 10
@@ -44,13 +44,16 @@ var ErrInvalid = errors.New("geçersiz mesaj")
 
 // Session messages.
 type (
+	// Hello and Welcome are frozen, see update.go.
 	Hello struct {
-		Protocol   int    `json:"protocol"`
-		AppVersion string `json:"appVersion"`
-		Hostname   string `json:"hostname"`
+		Protocol   int            `json:"protocol"`
+		AppVersion string         `json:"appVersion"`
+		Hostname   string         `json:"hostname"`
+		LastUpdate *UpdateOutcome `json:"lastUpdate,omitempty"`
 	}
 	Welcome struct {
-		Protocol int `json:"protocol"`
+		Protocol   int    `json:"protocol"`
+		AppVersion string `json:"appVersion,omitempty"`
 	}
 	WatchStart struct {
 		WatchID   uint32 `json:"watchId"`
@@ -229,9 +232,11 @@ func check(ok bool, field string) error {
 
 func (m Hello) Validate() error {
 	return errors.Join(check(m.Protocol > 0, "protocol"),
-		check(ValidName(m.Hostname), "hostname"), check(len(m.AppVersion) <= 32, "appVersion"))
+		check(ValidName(m.Hostname), "hostname"), check(len(m.AppVersion) <= 32, "appVersion"), check(m.LastUpdate.Valid(), "lastUpdate"))
 }
-func (m Welcome) Validate() error { return check(m.Protocol > 0, "protocol") }
+func (m Welcome) Validate() error {
+	return errors.Join(check(m.Protocol > 0, "protocol"), check(len(m.AppVersion) <= 32, "appVersion"))
+}
 func (m WatchStart) Validate() error {
 	return errors.Join(check(m.WatchID > 0, "watchId"),
 		check(m.MaxWidth >= 16 && m.MaxWidth <= MaxWidth, "maxWidth"),
@@ -326,12 +331,13 @@ func CleanName(s, fallback string) string {
 var decoders = map[Direction]map[string]func([]byte) (Message, error){
 	FromStudent: {"hello": into[Hello], "watch_started": into[WatchStarted], "watch_stopped": into[WatchStopped],
 		"control_started": into[ControlStarted], "control_stopped": into[ControlStopped], "broadcast_showing": into[BroadcastShowing], "locked": into[Locked],
-		"files_result": into[FilesResult]},
+		"files_result": into[FilesResult], "update_request": into[UpdateRequest], "update_result": into[UpdateResult]},
 	FromTeacher: {"welcome": into[Welcome], "watch_start": into[WatchStart], "watch_stop": into[WatchStop],
 		"watch_view": into[WatchView], "control_start": into[ControlStart], "control_stop": into[ControlStop], "input": into[Input],
 		"broadcast_start": into[BroadcastStart], "broadcast_stop": into[BroadcastStop],
 		"broadcast_alive": into[BroadcastAlive], "lock": into[Lock], "unlock": into[Unlock],
-		"files_start": into[FilesStart], "file_entry": into[FileEntry], "files_end": into[FilesEnd], "files_cancel": into[FilesCancel]},
+		"files_start": into[FilesStart], "file_entry": into[FileEntry], "files_end": into[FilesEnd], "files_cancel": into[FilesCancel],
+		"update_offer": into[UpdateOffer], "update_end": into[UpdateEnd], "update_cancel": into[UpdateCancel]},
 	PairFromStudent: {"pair_hello": into[PairHello], "pair_done": into[PairDone]},
 	PairFromTeacher: {"pair_accept": into[PairAccept]},
 }

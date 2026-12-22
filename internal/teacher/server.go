@@ -2,6 +2,7 @@ package teacher
 
 import (
 	"context"
+	"crypto/ed25519"
 	"crypto/tls"
 	"errors"
 	"fmt"
@@ -82,6 +83,17 @@ type ServerConfig struct {
 	// DevPassword is typed by the program itself when it starts, in a
 	// development build. Empty in a released build.
 	DevPassword string
+
+	// ReleaseKey checks update files; without it updates are off.
+	ReleaseKey ed25519.PublicKey
+	// BuildMode is config.BuildMode; empty means production.
+	BuildMode string
+	// Portable is set in the copy that runs without setup: it cannot update itself.
+	Portable bool
+	// PickUpdate asks for an update file; "" means none.
+	PickUpdate func() (string, error)
+	// RunInstaller starts a setup program with administrator rights.
+	RunInstaller func(exe string) error
 }
 
 // Server exists only while the teacher is logged in.
@@ -113,6 +125,12 @@ type Server struct {
 	board         *image.RGBA // newest picture of the whiteboard, see board.go
 	files         *transfer   // the last sending of files, see files.go
 	transferID    uint32
+	update        *updateFile // to install here or hand out, see update.go
+	updateID      uint32
+	updates       map[identity.Fingerprint]*updateDelivery // see update_send.go
+	failedUpdate  map[identity.Fingerprint]string          // version a student failed to install
+	versions      map[identity.Fingerprint]string          // from the last hello
+	updateOnly    map[identity.Fingerprint]int             // connections of another protocol being updated
 }
 
 // session is one connected student. Fields below mu belong to Server.mu.
@@ -123,6 +141,8 @@ type session struct {
 	cancel context.CancelFunc
 	out    chan protocol.Message
 	done   <-chan struct{}
+	// welcomed closes once Welcome is written: nothing may overtake it.
+	welcomed chan struct{}
 
 	watchID  uint32 // last requested watch
 	asked    bool
@@ -134,6 +154,8 @@ type session struct {
 
 	controlID uint32
 	control   Control
+
+	version string // of the program on the student computer
 
 	pictures *stream.Latest[[]byte] // of the broadcast
 	showing  bool                   // the broadcast is on this screen
@@ -154,7 +176,10 @@ func Start(cfg ServerConfig, id *identity.Identity, store *Store) (*Server, erro
 		return nil, err
 	}
 	s := &Server{cfg: cfg, id: id, store: store, audit: a,
-		sessions: map[identity.Fingerprint]*session{}, outdated: map[identity.Fingerprint]bool{}}
+		sessions: map[identity.Fingerprint]*session{}, outdated: map[identity.Fingerprint]bool{},
+		updates: map[identity.Fingerprint]*updateDelivery{}, failedUpdate: map[identity.Fingerprint]string{},
+		versions: map[identity.Fingerprint]string{}, updateOnly: map[identity.Fingerprint]int{}}
+	s.update = loadUpdate(s.updateDir(), cfg.ReleaseKey, s.buildMode(), s.ownVersion())
 	tlsCfg, err := identity.Server(id, store.Has)
 	if err != nil {
 		return nil, err
@@ -242,10 +267,18 @@ func (s *Server) serve(ctx context.Context, c *transport.Conn, cs *tls.Connectio
 	outdated := hello.Protocol != protocol.Version
 	s.mu.Lock()
 	s.outdated[peer.Fingerprint] = outdated
+	s.noteHello(peer.Fingerprint, hello)
+	var update *updateDelivery
+	if outdated {
+		update = s.startUpdate(peer.Fingerprint, hello.AppVersion)
+	}
 	s.mu.Unlock()
 	if outdated {
 		s.cfg.Log.Warn("sürüm uyuşmuyor", "cihaz", peer.Fingerprint.Short(), "uygulama", hello.AppVersion)
 		s.cfg.OnChange()
+		if update != nil {
+			s.serveUpdateOnly(ctx, c, peer.Fingerprint, from, update)
+		}
 		c.Close(transport.CloseUpdateRequired, "update")
 		return
 	}
@@ -253,6 +286,13 @@ func (s *Server) serve(ctx context.Context, c *transport.Conn, cs *tls.Connectio
 	sess, ctx, ok := s.register(ctx, peer, c)
 	if !ok {
 		return
+	}
+	s.mu.Lock()
+	sess.version = hello.AppVersion
+	update = s.startUpdate(peer.Fingerprint, hello.AppVersion)
+	s.mu.Unlock()
+	if update != nil {
+		go s.sendUpdate(ctx, c, peer.Fingerprint, update, sess.welcomed)
 	}
 	s.seen(peer.Fingerprint, hello.Hostname, from)
 	defer func() {
@@ -293,6 +333,10 @@ func (s *Server) serve(ctx context.Context, c *transport.Conn, cs *tls.Connectio
 			s.onLocked(sess, m)
 		case protocol.FilesResult:
 			s.onFilesResult(sess, m)
+		case protocol.UpdateResult:
+			s.onUpdateResult(sess.fp, m)
+		case protocol.UpdateRequest:
+			s.onUpdateRequest(ctx, c, sess.fp)
 		default:
 			return
 		}
@@ -303,7 +347,7 @@ func (s *Server) serve(ctx context.Context, c *transport.Conn, cs *tls.Connectio
 func (s *Server) register(ctx context.Context, peer identity.VerifiedPeer, c *transport.Conn) (*session, context.Context, bool) {
 	ctx, cancel := context.WithCancel(ctx)
 	stop := context.AfterFunc(s.ctx, cancel)
-	sess := &session{fp: peer.Fingerprint, conn: c, ctx: ctx, out: make(chan protocol.Message, 16), done: ctx.Done(), control: ControlOff,
+	sess := &session{fp: peer.Fingerprint, conn: c, ctx: ctx, out: make(chan protocol.Message, 16), done: ctx.Done(), control: ControlOff, welcomed: make(chan struct{}),
 		pictures: stream.NewLatest[[]byte](),
 		cancel:   func() { stop(); cancel() }}
 
@@ -319,7 +363,7 @@ func (s *Server) register(ctx context.Context, peer identity.VerifiedPeer, c *tr
 		old.cancel()
 	}
 	s.sessions[sess.fp] = sess
-	s.queue(sess, protocol.Welcome{Protocol: protocol.Version})
+	s.queue(sess, protocol.Welcome{Protocol: protocol.Version, AppVersion: s.ownVersion()})
 	if s.lock.mode != LockOff {
 		s.sendLock(sess)
 	}
@@ -361,6 +405,7 @@ func (s *Server) unregister(sess *session) {
 
 // write sends all messages of a session, so one slow student holds up nobody.
 func (s *Server) write(ctx context.Context, sess *session) {
+	welcomed := false
 	for {
 		select {
 		case <-ctx.Done():
@@ -369,6 +414,10 @@ func (s *Server) write(ctx context.Context, sess *session) {
 			if err := sess.conn.Send(ctx, m); err != nil {
 				sess.cancel()
 				return
+			}
+			if !welcomed { // Welcome is queued first
+				welcomed = true
+				close(sess.welcomed)
 			}
 		}
 	}
@@ -558,6 +607,9 @@ type DeviceView struct {
 	FilesReason  string `json:"filesReason"`
 	Seq          uint32 `json:"seq"`     // zero while there is no picture
 	Showing      bool   `json:"showing"` // the broadcast is on this screen
+	// Version is of the program there, as it said at its last connection.
+	Version string       `json:"version"`
+	Update  DeviceUpdate `json:"update"`
 }
 
 // Devices returns the grid in its saved order.
@@ -578,6 +630,13 @@ func (s *Server) Devices() []DeviceView {
 			v.Status = StatusUpdate
 		}
 		v.Files, v.FilesPercent, v.FilesReason = s.deviceFiles(d.Fingerprint)
+		v.Version = s.versions[d.Fingerprint]
+		if u := s.updates[d.Fingerprint]; u != nil {
+			v.Update = DeviceUpdate{State: u.state, Reason: u.reason}
+			if u.size > 0 {
+				v.Update.Percent = int(u.sent.Load() * 100 / u.size)
+			}
+		}
 		if sess := s.sessions[d.Fingerprint]; sess != nil {
 			v.Showing = sess.showing
 			v.Lock = s.deviceLock(sess)

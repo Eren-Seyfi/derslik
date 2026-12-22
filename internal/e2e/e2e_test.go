@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"cmp"
 	"context"
+	"crypto/ed25519"
 	"encoding/json"
 	"image"
 	"image/jpeg"
@@ -84,6 +85,8 @@ type lab struct {
 	user         string        // the Windows user's own folder; empty: l.dir/kullanici
 	devPassword  string        // set in a development build
 	onAir        atomic.Int64  // calls of OnBroadcast
+	releaseKey   ed25519.PublicKey
+	updateFile   string // what PickUpdate returns
 }
 
 func newLab(t *testing.T, set ...func(*lab)) *lab {
@@ -116,7 +119,8 @@ func (l *lab) open() {
 		Screen: l.screen, OnBroadcast: func(on bool) { l.screen.covered.Store(on); l.onAir.Add(1) },
 		Covered:  func() bool { return l.screen.covered.Load() && !l.screen.exposed.Load() },
 		PickFile: func(bool, string) (string, error) { return l.file, nil }, FilesTimeout: l.filesTimeout,
-		RememberDir: cmp.Or(l.user, filepath.Join(l.dir, "kullanici")), DevPassword: l.devPassword})
+		RememberDir: cmp.Or(l.user, filepath.Join(l.dir, "kullanici")), DevPassword: l.devPassword,
+		ReleaseKey: l.releaseKey, PickUpdate: func() (string, error) { return l.updateFile, nil }})
 	l.ok(err)
 	l.Cleanup(l.svc.Close)
 }
@@ -193,6 +197,10 @@ type pupil struct {
 	status atomic.Value
 	stop   context.CancelFunc
 	agent  atomic.Pointer[student.Agent]
+
+	version  string // empty: config.Version
+	update   student.UpdateInbox
+	onUpdate func(student.UpdateState)
 }
 
 func (l *lab) pupil(name string) *pupil {
@@ -248,6 +256,10 @@ func (l *lab) run(p *pupil) {
 	a.Policy, a.Seeker = policy, l.net.Seeker
 	a.Inbox = student.Inbox{Dir: p.inbox, Notice: p.post, Free: p.post.free}
 	a.OnStatus = func(s student.Status) { p.status.Store(s) }
+	a.AppVersion, a.Update = p.version, p.update
+	if p.onUpdate != nil {
+		a.OnUpdate = p.onUpdate
+	}
 	a.Wait = func(int) time.Duration { return 50 * time.Millisecond }
 	a.RecheckPairing = 100 * time.Millisecond
 	a.InputTimeout = 1500 * time.Millisecond

@@ -21,7 +21,7 @@ const (
 func (r Role) Valid() bool { return r == RoleStudent || r == RoleTeacher }
 
 // Version is the application version shown to the other side.
-var Version = "0.9.4"
+var Version = "0.10.0"
 
 // PortableRole is set at build time, with -ldflags "-X derslik/internal/config.PortableRole=student",
 // for a copy that runs without setup. Its role cannot be changed.
@@ -67,10 +67,19 @@ type Options struct {
 	// The two steps that need administrator rights. They open no window.
 	Prepare     bool   // create the student identity; run by setup
 	SavePairing string // store a teacher; started by the pairing window
+	ApplyUpdate bool   // install an update the student took; run by the update task as SYSTEM
 }
 
 // FirstPairingDir, below StudentDir, takes a computer's first teacher.
 const FirstPairingDir = "onay"
+
+// Below StudentDir: the student program leaves an update from the teacher in
+// UpdateInboxDir as StagedUpdate, and setup writes how it went to UpdateResult.
+const (
+	UpdateInboxDir = "gelen-guncelleme"
+	StagedUpdate   = "gelen.sinifguncelleme"
+	UpdateResult   = "son-guncelleme.json"
+)
 
 // StudentDir and TeacherDir are separate so each can carry its own permissions.
 func (o Options) StudentDir() string { return filepath.Join(o.DataDir, "student") }
@@ -91,6 +100,8 @@ func Parse(args []string) (Options, error) {
 			o.Prepare = true
 		case "save-pairing":
 			o.SavePairing = value
+		case "apply-update":
+			o.ApplyUpdate = true
 		case "role", "data-dir":
 			if !DevBuild {
 				return o, fmt.Errorf("--%s yalnızca geliştirme sürümünde kullanılabilir", name)
@@ -129,7 +140,7 @@ func Parse(args []string) (Options, error) {
 	if !o.Role.Valid() {
 		return o, fmt.Errorf("geçersiz rol: %q", o.Role)
 	}
-	if (o.Pair || o.Prepare || o.SavePairing != "") && o.Role != RoleStudent {
+	if (o.Pair || o.Prepare || o.SavePairing != "" || o.ApplyUpdate) && o.Role != RoleStudent {
 		return o, errors.New("eşleştirme yalnızca öğrenci bilgisayarında kullanılabilir")
 	}
 	return o, nil
@@ -138,7 +149,7 @@ func Parse(args []string) (Options, error) {
 // portable fills in a copy that runs without setup. It refuses to run beside
 // an installed copy: both would use the same ports and the same window.
 func (o *Options) portable(role Role, installed func() bool) error {
-	if o.Prepare || o.SavePairing != "" {
+	if o.Prepare || o.SavePairing != "" || o.ApplyUpdate {
 		return errors.New("bu parametre taşınabilir sürümde kullanılmaz")
 	}
 	if installed() {

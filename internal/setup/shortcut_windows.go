@@ -21,7 +21,7 @@ var (
 // Positions in the method tables of IUnknown, IShellLinkW and IPersistFile.
 const (
 	queryInterface      = 0
-	release             = 2
+	comRelease          = 2
 	setDescription      = 7
 	setWorkingDirectory = 9
 	setArguments        = 11
@@ -55,7 +55,7 @@ func createShortcut(path, target, args, description string) error {
 	if int32(r) < 0 || *link == nil {
 		return fmt.Errorf("COM hatası %#x", uint32(r))
 	}
-	defer (*link).call(release)
+	defer (*link).call(comRelease)
 	for _, set := range []struct {
 		method int
 		text   string
@@ -74,7 +74,7 @@ func createShortcut(path, target, args, description string) error {
 	if err := (*link).call(queryInterface, uintptr(unsafe.Pointer(&iidPersistFile)), uintptr(unsafe.Pointer(file))); err != nil {
 		return err
 	}
-	defer (*file).call(release)
+	defer (*file).call(comRelease)
 	p, err := windows.UTF16PtrFromString(path)
 	if err != nil {
 		return err

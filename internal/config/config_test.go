@@ -74,4 +74,8 @@ func TestPortable(t *testing.T) {
 	if err := o.portable(RoleStudent, func() bool { return false }); err == nil {
 		t.Fatal("--prepare needs setup")
 	}
+	o = Options{ApplyUpdate: true}
+	if err := o.portable(RoleStudent, func() bool { return false }); err == nil {
+		t.Fatal("--apply-update needs setup")
+	}
 }

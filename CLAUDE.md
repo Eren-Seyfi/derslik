@@ -2,9 +2,9 @@
 
 Okul laboratuvarı için yerel ağda çalışan sınıf yönetimi. Geliştirme Linux'ta, hedef Windows 10/11 amd64. Go + Wails v3.1.0 + Svelte 5. Arayüz metinleri Türkçe, kod adları İngilizce. Modül adı `derslik`, program `sinif.exe`.
 
-**Durum:** Beş aşama ve sonrasındaki değişiklikler (kodsuz eşleştirme, kırmızı imleç, kendiliğinden ayarlanan yayın kalitesi, klavye ve fare kilidi, dosya gönderme, beyaz tahta, hatırlanan öğretmen parolası, toplu bağlanma; sürüm 0.9.4) kodlandı. Aşama 4, 5, 0.6, 0.7, 0.8 ve 0.9 gerçek Windows'ta henüz denenmedi.
+**Durum:** Beş aşama ve sonrasındaki değişiklikler (kodsuz eşleştirme, kırmızı imleç, kendiliğinden ayarlanan yayın kalitesi, klavye ve fare kilidi, dosya gönderme, beyaz tahta, hatırlanan öğretmen parolası, toplu bağlanma, uzaktan güncelleme; sürüm 0.10.0) kodlandı. Aşama 4, 5, 0.6–0.10 gerçek Windows'ta henüz denenmedi.
 
-Ayrıntılar: `docs/superpowers/specs/2026-12-16-asama-1-design.md` (en üstteki "Yapılan hali" bölümü önceliklidir), `docs/superpowers/specs/2026-12-16-asama-3-notlar.md`, `docs/superpowers/specs/2026-12-16-asama-4-notlar.md`, `docs/superpowers/specs/2026-12-16-asama-5-notlar.md`, `docs/superpowers/specs/2026-12-19-0.6-notlar.md` (eşleştirme bunlardan sonra değişti, en günceli bu), `docs/superpowers/specs/2026-12-19-0.7-notlar.md` (kilit), `docs/superpowers/specs/2026-12-19-0.8-notlar.md` (dosya gönderme), `docs/superpowers/specs/2026-12-19-0.9-notlar.md` (beyaz tahta). Kullanıcı belgesi: `docs/kurulum.md`.
+Ayrıntılar: `docs/superpowers/specs/2026-12-16-asama-1-design.md` (en üstteki "Yapılan hali" bölümü önceliklidir), `docs/superpowers/specs/2026-12-16-asama-3-notlar.md`, `docs/superpowers/specs/2026-12-16-asama-4-notlar.md`, `docs/superpowers/specs/2026-12-16-asama-5-notlar.md`, `docs/superpowers/specs/2026-12-19-0.6-notlar.md` (eşleştirme bunlardan sonra değişti, en günceli bu), `docs/superpowers/specs/2026-12-19-0.7-notlar.md` (kilit), `docs/superpowers/specs/2026-12-19-0.8-notlar.md` (dosya gönderme), `docs/superpowers/specs/2026-12-19-0.9-notlar.md` (beyaz tahta), `docs/superpowers/specs/2026-12-22-0.10-notlar.md` (uzaktan güncelleme). Kullanıcı belgesi: `docs/kurulum.md`.
 
 ## Komutlar
 
@@ -20,6 +20,8 @@ make test windows         Windows testleri Wine'da (.devdata/wine), yaklaşık 2
 make windows              CGO'suz, kurulumsuz bin/Ogretmen.exe ve bin/Ogrenci.exe (bin/ altında başka exe kalmaz)
 make kurulum              kurulum dosyası bin/kurulum/SinifKurulum.exe
 make check                test + windows + kurulum
+make yayin-anahtari       güncellemeleri imzalayan anahtar (bir kez; ~/.config/sinif/yayin-anahtari, build/yayin.pub)
+make guncelleme           imzalı bin/guncelleme/Sinif-<sürüm>.sinifguncelleme
 ```
 
 `build`, `test` ve `dev`'den sonraki kelimeler platformdur, hedef değil. `make dev windows` hep `development` kipinde `bin/gelistirme/` altına derler. macOS programı (`bin/macos/`) Wails'in deneysel `purego` arka ucuyla Linux'ta derlenir, Mac'te hiç denenmedi. Linux ve macOS derlemeleri yalnızca deneme içindir, hep `sinifdev` etiketlidir. Wine dosya sahibini saklamadığı için `TestRemovedStudentIsRejected` orada atlanır.
@@ -35,6 +37,8 @@ Windows derlemelerinin kipi `.env`'deki `BUILD_MODE`'dur (`production` varsayıl
 - Gösterge görünmüyorsa kare üretilmez ve gönderilmez. Gizli izleme, tuş kaydı, antivirüs atlatma, süreç gizleme eklenmez.
 - Kilit uyarısı çizildiğini bildirmeden girdi tutulmaz (`LockPage.Shown`). Tuş ve düğme bırakmaları kilitte de geçer; öğretmenin gönderdiği girdi yalnızca kontrol sürerken geçer. Kilit; açma, ders sonu, program kapanışı ve bağlantı kopmasıyla biter. Yayın sürerken ekran kilidi şerit olur.
 - Kontrol hangi yoldan biterse bitsin öğretmen girdisinin kilitten geçişi kaldırılır (`AllowTeacher(false)`).
+- Tek istisna güncellemedir: öğrenci, öğretmenin gönderdiği `.sinifguncelleme` dosyasını yayın anahtarıyla doğrulayıp `student\gelen-guncelleme`'ye koyar; yalnızca `SinifGuncelle` görevi (SYSTEM) onu yönetici klasörüne (`guncelleme`) kopyalar, kopyayı `release.Verify` ve `release.Check` (daha yeni sürüm, aynı kip) ile yeniden denetler ve içindeki `SinifKurulum.exe /S /RESULT=` çalıştırır (`setup.Stage`). Öğrencinin kendisi hiçbir dosyayı çalıştırmaz. Taşınabilir sürüm güncelleme almaz.
+- Güncelleme mesajları (`UpdateOffer`, `UpdateChunk`, `UpdateEnd`, `UpdateCancel`, `UpdateRequest`, `UpdateResult`) ve `Hello`/`Welcome` dondurulmuştur: başka protokoldeki öğrenci yalnızca güncellenebilir (`serveUpdateOnly`, `updateOnly`). Ders, yayın, kilit veya dosya gönderimi sürerken güncelleme gönderilmez. Öğretmen yalnızca kendi sürümündeki dosyayı dağıtır; öğrencinin bildirdiği başarısızlıktan sonra kendiliğinden yeniden denemez. Welcome yazılmadan güncelleme gönderilmez (`session.welcomed`).
 - Gelen dosyalar yalnızca öğrencinin `Belgeler\Sınıf` klasörüne, önce `.gelen-…` geçici klasörüne `os.Root` ile ve `O_EXCL` ile yazılır, eksiksizse taşınır. Hiçbir dosya açılmaz, çalıştırılmaz. Yol `protocol.ValidPath` ile Windows kurallarına göre denetlenir. Dosya yalnızca öğretmenden öğrenciye gider.
 - Dosya gönderimi oturumun context'iyle yazılır; durdurma parçalar arasında denetlenir.
 - Gösterge "kontrol ediliyor" demeden girdi uygulanmaz. Basılan her tuş, kontrol nasıl biterse bitsin bırakılır. Tuşlar hata mesajında bile loglanmaz.
@@ -45,7 +49,7 @@ Windows derlemelerinin kipi `.env`'deki `BUILD_MODE`'dur (`production` varsayıl
 - Beyaz tahta yayını ekranı yakalamaz, yalnızca `SetBoard` ile gelen PNG'yi gönderir; öğretmen penceresi gizlenmez. Tahta ve ekran yayını birbirinin yerini alır.
 - Yayın sürerken öğretmen penceresi yakalamadan gizlenir (`OnBroadcast`). Gizlendiği Windows'a sorulur (`Covered`); gizli değilse kare gönderilmez.
 - Parola o Windows kullanıcısınca bir kez girilmeden öğretmen hiçbir port açmaz (kullanıcının geçici isteği; tam sürümde parola geri gelecek). Sonra kimlik o kullanıcının kendi klasöründe (`%LOCALAPPDATA%\Sinif\hatirlanan`, `ServerConfig.RememberDir`) DPAPI kullanıcı kapsamıyla tutulur. Paylaşılan öğretmen klasörüne konmaz: Windows çözerken kapsamı denetlemez, başkası makine kapsamlı sahte dosya koyabilir. Kopya DPAPI'ye ek girdiyle kasaya ve paylaşılan `remember.gen` kuşağına bağlıdır: yeni parola, yedekten dönüş ve "Oturumu kapat" (`Service.Lock`, kuşağı yeniler) herkesin kopyasını geçersiz kılar. Kaldırma, öğretmen dosyalarını saklarken kuşağı siler (`setup.removals`).
-- Yönetici yetkisiyle hiçbir pencere açılmaz: WebView2 kendi yetkisini düşürüyor ve yalnızca yöneticinin yazabildiği klasörü açamıyor. Eşleştirme penceresi normal öğrenci programındadır; yalnızca `--prepare` (kurulum) ve `--save-pairing` (UAC ile) yönetici yetkisiyle, penceresiz çalışır ve yalnızca öğrenci klasörüne yazar.
+- Yönetici yetkisiyle hiçbir pencere açılmaz: WebView2 kendi yetkisini düşürüyor ve yalnızca yöneticinin yazabildiği klasörü açamıyor. Eşleştirme penceresi normal öğrenci programındadır; yalnızca `--prepare` (kurulum), `--save-pairing` (UAC ile) ve `--apply-update` (SYSTEM görevi) yönetici yetkisiyle, penceresiz çalışır; hatası mesaj kutusu açmaz (`shell.quiet`).
 - `--save-pairing` verisine güvenilmez: yetkili süreç öğretmenin adını ve parmak izini kendi penceresinde sorar.
 - Eşleştirme penceresi kapanınca onay geri alınır. Kapatmak veya reddetmek o bilgisayara yeniden sorulmayı 30 saniyeden 16 dakikaya kadar katlanarak geciktirir; pencereyi kullanıcının açması bunu sıfırlar.
 - Güncelleme kimlik, eşleşme ve rol dosyasına dokunmaz. Kurulumdaki her adım yinelenebilir olmalı. Sessiz kipte hiçbir pencere açılmaz.
@@ -60,6 +64,7 @@ Windows derlemelerinin kipi `.env`'deki `BUILD_MODE`'dur (`production` varsayıl
 - Kimlik = Ed25519 sertifikanın SHA-256 parmak izi. Yalnızca TLS 1.3; sertifika tarihi denetlenmez.
 - Yalnızca IPv4 özel ve link-local adresler.
 - Öğretmen verisi o bilgisayardaki tüm Windows hesaplarınca ortak kullanılır; anahtar Argon2id ile parolalıdır. Öğrenci anahtarı DPAPI makine kapsamıyla korunur.
+- Güncellemeler öğretmen anahtarından ayrı bir Ed25519ph yayın anahtarıyla imzalanır; açık yarısı `build/yayin.pub`'dan `-ldflags` ile gömülür, özel yarısı repoya girmez. Dosya: `SINIFGUN` + başlık JSON + kurulum + imza (`internal/release`).
 - Kurulum dosyası NSIS değil, `cmd/setup`. Boş derlemesi `kaldir.exe` olur. Kimlik kurulumda oluşur, `/IMAGE` ile oluşmaz.
 - Yedek ayrı parolayla şifreli tek dosyadır (`.sinifyedek`); almak için öğretmen parolası yeniden sorulur.
 - Öğretmen yayını tam çözünürlük (en çok 2560x1440), 8 FPS; her kare bir kez kodlanır, aynı baytlar herkese gider. Yazı gibi ekranlar PNG, fotoğraf/video JPEG; ağ yetişmezse kalite kendiliğinden düşer (`teacher/quality.go`), duran ekran keskinleştirilir. Değişmeyen ekranda yalnızca `BroadcastAlive` gider. Öğretmenin imleci karelere kırmızı çizilir; kontrol sırasında öğrencinin sistem imleçleri kırmızıya döner ve sonunda geri yüklenir (`internal/cursor`). Öğrenci 10 saniye kare almazsa pencereyi gizler.
@@ -89,4 +94,6 @@ Windows derlemelerinin kipi `.env`'deki `BUILD_MODE`'dur (`production` varsayıl
 - Windows 10'un 2004 öncesi sürümlerinde öğretmen penceresi yayında siyah alan olarak görünür.
 - Beyaz tahtanın sayfaları kaydedilmez; öğretmen programı kapanınca gider.
 - Yayın öğrencinin klavyesini kilitlemez; öğrenci Alt+Tab ile başka programa geçebilir ama görüntü üstte kalır.
+- Yayın anahtarı kaybolursa uzaktan güncelleme biter; yeni anahtarlı sürüm her bilgisayara elle kurulur. Anahtarı ele geçiren, bütün öğrenci bilgisayarlarında yönetici olarak program çalıştırabilir.
+- 0.9.4 ve öncesi uzaktan güncellenemez; 0.10'a bir kez elle geçilir.
 - Taşınabilir sürümde öğrencinin dosyaları kendisine aittir: öğretmenini değiştirebilir, eşleşmeyi silebilir, kimliğini kopyalayabilir. Program kendiliğinden başlamaz.

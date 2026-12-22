@@ -429,3 +429,39 @@ func (s *Service) FrameHandler(next http.Handler) http.Handler {
 		srv.ServeFrame(w, r)
 	})
 }
+
+// UpdateView describes versions for the information page.
+func (s *Service) UpdateView() (UpdateView, error) {
+	srv, err := s.open()
+	if err != nil {
+		return UpdateView{}, err
+	}
+	return srv.UpdateView(), nil
+}
+
+// ChooseUpdate asks for an update file and keeps it.
+func (s *Service) ChooseUpdate() (UpdateView, error) {
+	srv, err := s.open()
+	if err != nil {
+		return UpdateView{}, err
+	}
+	return srv.ChooseUpdate()
+}
+
+// InstallUpdate updates this computer from the chosen file.
+func (s *Service) InstallUpdate() error {
+	srv, err := s.open()
+	if err != nil {
+		return err
+	}
+	return srv.InstallUpdate()
+}
+
+// UpdateStudents sends the update to every connected student of an older version.
+func (s *Service) UpdateStudents() (int, error) {
+	srv, err := s.open()
+	if err != nil {
+		return 0, err
+	}
+	return srv.UpdateStudents()
+}

@@ -110,7 +110,7 @@ func (s *Setup) Install(role config.Role, image bool) (err error) {
 	}()
 
 	// The task would start the program again while its file is replaced.
-	if s.taskExists() {
+	if s.taskExists(taskName) {
 		if err := s.run("schtasks.exe", "/Change", "/TN", taskName, "/DISABLE"); err != nil {
 			return fmt.Errorf("Zamanlanmış görev durdurulamadı. (%w)", err)
 		}
@@ -199,20 +199,35 @@ func (s *Setup) setUpStudent(identity bool) error {
 			return fmt.Errorf("Bilgisayar kimliği oluşturulamadı. (%w)", err)
 		}
 	}
+	// The student program leaves an update from the teacher here; the update
+	// task copies it away before it checks it.
+	if err := acl.SharedDir(filepath.Join(s.data, string(config.RoleStudent), config.UpdateInboxDir)); err != nil {
+		return err
+	}
 	if err := createShortcut(s.pairShortcut(), s.exe(), "--pair", "Bu bilgisayarı öğretmen bilgisayarına bağlar"); err != nil {
 		return fmt.Errorf("Kısayol oluşturulamadı. (%w)", err)
 	}
-	file := filepath.Join(s.program, "gorev.xml")
-	defer os.Remove(file)
-	if err := os.WriteFile(file, taskXML(s.exe()), 0o600); err != nil {
+	if err := s.createTask(updateTaskName, updateTaskXML(s.exe())); err != nil {
 		return err
 	}
-	if err := s.run("schtasks.exe", "/Create", "/TN", taskName, "/XML", file, "/F"); err != nil {
-		return fmt.Errorf("Zamanlanmış görev oluşturulamadı. (%w)", err)
+	if err := s.createTask(taskName, taskXML(s.exe())); err != nil {
+		return err
 	}
 	// Its own trigger has started it already; this is for the case it has not.
 	// Failing is fine too: the next logon starts it.
 	s.run("schtasks.exe", "/Run", "/TN", taskName)
+	return nil
+}
+
+func (s *Setup) createTask(name string, xml []byte) error {
+	file := filepath.Join(s.program, "gorev.xml")
+	defer os.Remove(file)
+	if err := os.WriteFile(file, xml, 0o600); err != nil {
+		return err
+	}
+	if err := s.run("schtasks.exe", "/Create", "/TN", name, "/XML", file, "/F"); err != nil {
+		return fmt.Errorf("Zamanlanmış görev oluşturulamadı. (%w)", err)
+	}
 	return nil
 }
 
@@ -237,9 +252,11 @@ func (s *Setup) KeepsTeacher() bool {
 // Uninstall removes everything. The teacher's files stay unless purge is set:
 // without a backup they cannot be made again.
 func (s *Setup) Uninstall(purge bool) error {
-	if s.taskExists() {
-		if err := s.run("schtasks.exe", "/Delete", "/TN", taskName, "/F"); err != nil {
-			return fmt.Errorf("Zamanlanmış görev silinemedi. (%w)", err)
+	for _, name := range []string{taskName, updateTaskName} {
+		if s.taskExists(name) {
+			if err := s.run("schtasks.exe", "/Delete", "/TN", name, "/F"); err != nil {
+				return fmt.Errorf("Zamanlanmış görev silinemedi. (%w)", err)
+			}
 		}
 	}
 	if err := s.stopProgram(); err != nil {
@@ -380,8 +397,8 @@ func (s *Setup) register() error {
 
 // taskExists looks where Windows keeps its tasks: telling "no such task" from
 // other failures of schtasks would need its translated messages.
-func (s *Setup) taskExists() bool {
-	_, err := os.Stat(filepath.Join(s.system, "Tasks", taskName))
+func (s *Setup) taskExists(name string) bool {
+	_, err := os.Stat(filepath.Join(s.system, "Tasks", name))
 	return err == nil
 }
 
