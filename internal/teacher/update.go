@@ -287,19 +287,15 @@ func (s *Server) ChooseUpdate() (UpdateView, error) {
 // updateDir, below the teacher folder dir, keeps the chosen update file.
 func updateDir(dir string) string { return filepath.Join(dir, "guncelleme") }
 
-// InstallUpdate installs a newer chosen file on this computer and so closes
-// this program.
-func (s *Server) InstallUpdate() error {
+// chosenNewer is the chosen file if it is newer than this program.
+func (s *Server) chosenNewer() (*updateFile, error) {
 	s.mu.Lock()
 	u := s.update
 	s.mu.Unlock()
-	if s.cfg.Portable {
-		return installFile(s.cfg, "", u, true)
-	}
 	if u == nil || !release.Newer(u.h.Version, s.ownVersion()) {
-		return errors.New("Bu bilgisayardan yeni bir güncelleme dosyası seçilmedi.")
+		return nil, errors.New("Bu bilgisayardan yeni bir güncelleme dosyası seçilmedi.")
 	}
-	return installFile(s.cfg, s.busy(), u, true)
+	return u, nil
 }
 
 // busy says why nothing may be updated now.

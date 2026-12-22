@@ -8,7 +8,7 @@
 
   const view = $derived(room.update);
   const online = $derived(room.online);
-  // A newer version from GitHub that can be installed from here.
+  // A newer version, from GitHub or a try that failed, to install from here.
   const fromGitHub = $derived(
     !!online && !online.portable && (online.phase === OnlinePhase.OnlineAvailable || online.phase === OnlinePhase.OnlineFailed),
   );
@@ -18,17 +18,10 @@
     view ? Object.entries(view.students).some(([v, n = 0]) => n > 0 && newer(view.own, v)) : false,
   );
   let busy = $state(false);
-  let installing = $state(false);
 
   async function act(command: () => Promise<unknown>) {
     busy = true;
     await room.run(command);
-    busy = false;
-  }
-
-  async function install() {
-    busy = true;
-    installing = await room.run(() => Service.InstallUpdate());
     busy = false;
   }
 </script>
@@ -38,7 +31,7 @@
     <section>
       <h3>Bu bilgisayar</h3>
       <p class="version">Sürüm {view.own}</p>
-      {#if online?.phase === OnlinePhase.OnlineInstalling || installing}
+      {#if online?.phase === OnlinePhase.OnlineInstalling}
         <p>Program kapanıp yeniden açılacak.</p>
       {:else if online?.phase === OnlinePhase.OnlineDownloading}
         <p class="new">Yeni sürüm indiriliyor: {online.latest} (%{online.percent})</p>
@@ -49,7 +42,7 @@
         <p class="soft">Program kapanıp yeni sürümle yeniden açılacak.</p>
       {:else if view.canInstall}
         <p class="new">Yeni sürüm hazır: {view.package}</p>
-        <button class="primary" onclick={install} disabled={busy}>Bu bilgisayarı güncelle</button>
+        <button class="primary" onclick={() => act(() => Service.InstallUpdate())} disabled={busy}>Bu bilgisayarı güncelle</button>
         <p class="soft">Program kapanıp yeni sürümle yeniden açılacak.</p>
       {:else if view.portable}
         <p class="soft">Taşınabilir sürüm kendini güncellemez. Yeni Ogretmen.exe dosyasını kullanın.</p>

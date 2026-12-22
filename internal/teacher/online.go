@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"os"
+	"time"
 
 	"derslik/internal/config"
 	"derslik/internal/online"
@@ -105,7 +106,7 @@ func (s *Service) CheckOnline() {
 }
 
 // InstallOnline downloads the new version, checks it and installs it; this
-// program closes.
+// program closes. A file kept from an earlier try is not downloaded again.
 func (s *Service) InstallOnline() error { return s.installOnline(true) }
 
 func (s *Service) installOnline(interactive bool) error {
@@ -130,26 +131,42 @@ func (s *Service) installOnline(interactive bool) error {
 		return errBusyInstall
 	}
 	s.cfg.OnChange()
-	err := s.fetchAndInstall(o.latest, interactive)
+	since := time.Now()
+	byTask := false
+	u, err := s.fileFor(o.latest)
+	if err == nil {
+		byTask, err = installFile(s.cfg, s.busy(), u, interactive)
+	}
 	if errors.Is(err, errBusyInstall) {
 		s.setOnline(func(o *onlineState) { o.phase = OnlineAvailable })
 		return err
 	}
 	if err != nil {
-		s.cfg.Log.Warn("GitHub'dan güncelleme kurulamadı", "sürüm", o.latest.Version, "hata", err)
+		s.cfg.Log.Warn("güncelleme kurulamadı", "sürüm", o.latest.Version, "hata", err)
 		s.setOnline(func(o *onlineState) { o.phase, o.err = OnlineFailed, protocol.ShortReason(err.Error()) })
 		return err
 	}
 	s.setOnline(func(o *onlineState) { o.phase, o.percent = OnlineInstalling, 100 })
+	if byTask {
+		go s.watchTask(o.latest.Version, since)
+	}
 	return nil
 }
 
-// fetchAndInstall keeps the download as the chosen update file only once its
-// signature and version are right, then installs it.
-func (s *Service) fetchAndInstall(l online.Latest, interactive bool) error {
+// fileFor gives the update file of version l: the one kept from an earlier
+// try or chosen by hand, or else the download, kept as the chosen update file
+// only once its signature and version are right.
+func (s *Service) fileFor(l online.Latest) (*updateFile, error) {
+	dir := updateDir(s.cfg.Dir)
+	if u := loadUpdate(dir, s.cfg.ReleaseKey, releaseMode(s.cfg), config.Version); u != nil && u.h.Version == l.Version {
+		return u, nil
+	}
+	if l.URL == "" {
+		return nil, errors.New("Güncelleme dosyası artık yok. Dosyayı yeniden seçin.")
+	}
 	tmp, err := os.CreateTemp("", "sinif-indirilen-*"+release.Extension)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer os.Remove(tmp.Name())
 	err = s.cfg.Releases.Download(s.ctx, l, tmp, func(done int64) {
@@ -163,21 +180,21 @@ func (s *Service) fetchAndInstall(l online.Latest, interactive bool) error {
 		}
 	})
 	if err = errors.Join(err, tmp.Close()); err != nil {
-		return err
+		return nil, err
 	}
-	u, err := chooseUpdate(updateDir(s.cfg.Dir), tmp.Name(), s.cfg.ReleaseKey, releaseMode(s.cfg), config.Version)
+	u, err := chooseUpdate(dir, tmp.Name(), s.cfg.ReleaseKey, releaseMode(s.cfg), config.Version)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if u.h.Version != l.Version {
-		return errors.New("İndirilen dosyanın sürümü beklenenden farklı.")
+		return nil, errors.New("İndirilen dosyanın sürümü beklenenden farklı.")
 	}
 	if srv, err := s.open(); err == nil {
 		srv.mu.Lock()
 		srv.update = u
 		srv.mu.Unlock()
 	}
-	return installFile(s.cfg, s.busy(), u, interactive)
+	return u, nil
 }
 
 // busy says why nothing may be updated now: only a logged-in teacher can be

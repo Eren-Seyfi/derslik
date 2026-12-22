@@ -77,42 +77,42 @@ func stageUpdate(dir string, u *updateFile, key ed25519.PublicKey) error {
 }
 
 // installFile installs the kept file u on this computer. The update task does
-// it without asking for administrator rights. Only when somebody pressed a
-// button, and the task is missing (an older setup), Windows is asked instead.
-// busy says why it may not happen now.
-func installFile(cfg ServerConfig, busy string, u *updateFile, interactive bool) error {
+// it without asking for administrator rights; byTask says it went that way.
+// Only when somebody pressed a button, and the task is missing (an older
+// setup), Windows is asked instead. busy says why it may not happen now.
+func installFile(cfg ServerConfig, busy string, u *updateFile, interactive bool) (byTask bool, err error) {
 	if cfg.Portable {
-		return errors.New("Taşınabilir sürüm kendini güncellemez. Yeni Ogretmen.exe dosyasını kullanın.")
+		return false, errors.New("Taşınabilir sürüm kendini güncellemez. Yeni Ogretmen.exe dosyasını kullanın.")
 	}
 	if busy != "" {
-		return errBusyInstall
+		return false, errBusyInstall
 	}
 	if cfg.RunUpdateTask != nil {
 		err := stageUpdate(cfg.Dir, u, cfg.ReleaseKey)
 		if err == nil {
 			if err = cfg.RunUpdateTask(); err == nil {
 				cfg.Log.Info("güncelleme kuruluyor", "sürüm", u.h.Version)
-				return nil
+				return true, nil
 			}
 		}
 		if !interactive {
-			return err
+			return false, err
 		}
 		cfg.Log.Warn("güncelleme görevi çalışmadı, yönetici izni istenecek", "hata", err)
 	}
 	if !interactive || cfg.RunInstaller == nil {
-		return errors.New("Kurulum başlatılamıyor.")
+		return false, errors.New("Kurulum başlatılamıyor.")
 	}
 	exe, cleanup, err := u.installer(cfg.ReleaseKey)
 	if err != nil {
-		return err
+		return false, err
 	}
 	if err := cfg.RunInstaller(exe); err != nil {
 		cleanup()
-		return err
+		return false, err
 	}
 	cfg.Log.Info("güncelleme kuruluyor", "sürüm", u.h.Version)
-	return nil
+	return false, nil
 }
 
 // lastFailure is why setup could not install a newer version than own, from

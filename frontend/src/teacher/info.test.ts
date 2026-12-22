@@ -33,7 +33,7 @@ test("a tile tells how its update goes", () => {
   assert.equal(tileUpdate({ state: "", percent: 0, reason: "" }), "");
 });
 
-test("the new-version window shows until dismissed, never in the automatic mode", () => {
+test("the new-version window shows until dismissed; in the automatic mode only a failure", () => {
   const v = (phase: string, auto = false) => ({ phase, auto });
   assert.equal(showPrompt(undefined, false), false);
   assert.equal(showPrompt(v(""), false), false);
@@ -43,4 +43,6 @@ test("the new-version window shows until dismissed, never in the automatic mode"
   assert.equal(showPrompt(v("downloading"), false), true);
   assert.equal(showPrompt(v("failed"), false), true);
   assert.equal(showPrompt(v("installing"), false), false);
+  assert.equal(showPrompt(v("failed", true), false), true);
+  assert.equal(showPrompt(v("downloading", true), false), false);
 });

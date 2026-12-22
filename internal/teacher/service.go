@@ -13,6 +13,7 @@ import (
 
 	"derslik/internal/backoff"
 	"derslik/internal/identity"
+	"derslik/internal/online"
 )
 
 // Phase is what the window shows.
@@ -56,6 +57,9 @@ type Service struct {
 	cancel context.CancelFunc
 	omu    sync.Mutex // guards online
 	online onlineState
+	// How long the update task may leave the staged file, how long setup may
+	// take after that, and how often both are looked at.
+	taskWithin, setupWithin, watchEvery time.Duration
 }
 
 func NewService(cfg ServerConfig) (*Service, error) {
@@ -63,7 +67,8 @@ func NewService(cfg ServerConfig) (*Service, error) {
 		return nil, err
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	return &Service{cfg: cfg, now: time.Now, ctx: ctx, cancel: cancel}, nil
+	return &Service{cfg: cfg, now: time.Now, ctx: ctx, cancel: cancel,
+		taskWithin: time.Minute, setupWithin: 5 * time.Minute, watchEvery: time.Second}, nil
 }
 
 func (s *Service) identityPath() string { return filepath.Join(s.cfg.Dir, "identity.json") }
@@ -462,7 +467,20 @@ func (s *Service) InstallUpdate() error {
 	if err != nil {
 		return err
 	}
-	return srv.InstallUpdate()
+	u, err := srv.chosenNewer()
+	if err != nil {
+		return err
+	}
+	// The same way as a version from GitHub, so that it is watched the same
+	// way; the file is kept already, so nothing is downloaded.
+	s.omu.Lock()
+	if p := s.online.phase; p == OnlineDownloading || p == OnlineInstalling {
+		s.omu.Unlock()
+		return errors.New("Güncelleme zaten sürüyor.")
+	}
+	s.online = onlineState{phase: OnlineAvailable, latest: online.Latest{Version: u.h.Version}}
+	s.omu.Unlock()
+	return s.installOnline(true)
 }
 
 // UpdateStudents sends the update to every connected student of an older version.

@@ -103,8 +103,8 @@ func newInstallKit(t *testing.T, k updateKit) *installKit {
 func TestInstallUsesTask(t *testing.T) {
 	k := newUpdateKit(t)
 	i := newInstallKit(t, k)
-	if err := installFile(i.cfg, "", k.chosen(i.cfg.Dir, "0.11.0"), true); err != nil {
-		t.Fatal(err)
+	if byTask, err := installFile(i.cfg, "", k.chosen(i.cfg.Dir, "0.11.0"), true); err != nil || !byTask {
+		t.Fatal(byTask, err)
 	}
 	if i.tasks != 1 || i.installer != 0 {
 		t.Fatalf("task %d installer %d", i.tasks, i.installer)
@@ -120,18 +120,18 @@ func TestInstallFallsBackOnlyWhenAsked(t *testing.T) {
 	i := newInstallKit(t, k)
 	i.taskErr = errors.New("görev yok")
 	u := k.chosen(i.cfg.Dir, "0.11.0")
-	if err := installFile(i.cfg, "", u, false); err == nil || i.installer != 0 {
+	if _, err := installFile(i.cfg, "", u, false); err == nil || i.installer != 0 {
 		t.Fatalf("unasked: %v, installer %d", err, i.installer)
 	}
-	if err := installFile(i.cfg, "", u, true); err != nil || i.installer != 1 {
-		t.Fatalf("asked: %v, installer %d", err, i.installer)
+	if byTask, err := installFile(i.cfg, "", u, true); err != nil || i.installer != 1 || byTask {
+		t.Fatalf("asked: %v, installer %d, by task %v", err, i.installer, byTask)
 	}
 }
 
 func TestInstallRefusedWhileBusy(t *testing.T) {
 	k := newUpdateKit(t)
 	i := newInstallKit(t, k)
-	if err := installFile(i.cfg, errUpdateBusy.Error(), k.chosen(i.cfg.Dir, "0.11.0"), true); !errors.Is(err, errBusyInstall) {
+	if _, err := installFile(i.cfg, errUpdateBusy.Error(), k.chosen(i.cfg.Dir, "0.11.0"), true); !errors.Is(err, errBusyInstall) {
 		t.Fatal(err)
 	}
 	if i.tasks != 0 || i.installer != 0 {

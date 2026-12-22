@@ -6,12 +6,15 @@ import (
 	"io"
 	"log/slog"
 	"os"
+	"path/filepath"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"derslik/internal/config"
 	"derslik/internal/online"
+	"derslik/internal/protocol"
 	"derslik/internal/release"
 )
 
@@ -172,5 +175,124 @@ func TestSetAutoUpdate(t *testing.T) {
 	o.svc.SetAutoUpdate(true)
 	if !o.svc.OnlineView().Auto || !loadSettings(o.svc.cfg.Dir).AutoUpdate {
 		t.Fatal("not kept")
+	}
+}
+
+// fast makes the watch of the update task take milliseconds.
+func (o *onlineKit) fast(taskWithin, setupWithin time.Duration) {
+	o.svc.taskWithin, o.svc.setupWithin, o.svc.watchEvery = taskWithin, setupWithin, time.Millisecond
+}
+
+// waitPhase waits for the watch to reach phase.
+func (o *onlineKit) waitPhase(t *testing.T, phase OnlinePhase) OnlineView {
+	t.Helper()
+	for end := time.Now().Add(5 * time.Second); time.Now().Before(end); time.Sleep(2 * time.Millisecond) {
+		if v := o.svc.OnlineView(); v.Phase == phase {
+			return v
+		}
+	}
+	t.Fatalf("phase stays %q", o.svc.OnlineView().Phase)
+	return OnlineView{}
+}
+
+func staged(o *onlineKit) string { return stagedPath(o.svc.cfg.Dir) }
+
+// takeFile does what the update task does first: it removes the staged file.
+func (o *onlineKit) takeFile(t *testing.T) {
+	if err := os.Remove(staged(o)); err != nil {
+		t.Error(err)
+	}
+}
+
+func TestTaskNeverTakesFile(t *testing.T) {
+	o := newOnlineKit(t, newUpdateKit(t), newer)
+	o.fast(30*time.Millisecond, time.Hour)
+	o.svc.CheckOnline()
+	if err := o.svc.InstallOnline(); err != nil {
+		t.Fatal(err)
+	}
+	v := o.waitPhase(t, OnlineFailed)
+	if !strings.Contains(v.Error, "görevi") {
+		t.Fatalf("error %q", v.Error)
+	}
+	// Nothing installs later behind the teacher's back.
+	if _, err := os.Stat(staged(o)); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("the file stays for the task")
+	}
+}
+
+func TestSetupReportsFailure(t *testing.T) {
+	o := newOnlineKit(t, newUpdateKit(t), newer)
+	o.fast(time.Hour, time.Hour)
+	o.svc.cfg.UpdateResult = filepath.Join(t.TempDir(), config.UpdateResult)
+	o.svc.cfg.RunUpdateTask = func() error {
+		o.takeFile(t)
+		return config.WriteJSON(o.svc.cfg.UpdateResult, protocol.UpdateOutcome{Version: newer, Error: "disk dolu", At: time.Now().UTC()})
+	}
+	o.svc.CheckOnline()
+	o.svc.InstallOnline()
+	if v := o.waitPhase(t, OnlineFailed); v.Error != "disk dolu" {
+		t.Fatalf("error %q", v.Error)
+	}
+}
+
+// An old result of the same version does not end the wait.
+func TestOldResultIsIgnored(t *testing.T) {
+	o := newOnlineKit(t, newUpdateKit(t), newer)
+	o.fast(time.Hour, 50*time.Millisecond)
+	o.svc.cfg.UpdateResult = filepath.Join(t.TempDir(), config.UpdateResult)
+	config.WriteJSON(o.svc.cfg.UpdateResult, protocol.UpdateOutcome{Version: newer, Error: "eski", At: time.Now().Add(-time.Hour).UTC()})
+	o.svc.cfg.RunUpdateTask = func() error { o.takeFile(t); return nil }
+	o.svc.CheckOnline()
+	o.svc.InstallOnline()
+	if v := o.waitPhase(t, OnlineFailed); v.Error == "eski" || !strings.Contains(v.Error, "bitmedi") {
+		t.Fatalf("error %q", v.Error)
+	}
+}
+
+// Setup closes this program when it works; until then the window says so.
+func TestTaskTookFileWaits(t *testing.T) {
+	o := newOnlineKit(t, newUpdateKit(t), newer)
+	o.fast(20*time.Millisecond, time.Hour)
+	o.svc.cfg.RunUpdateTask = func() error { o.takeFile(t); return nil }
+	o.svc.CheckOnline()
+	o.svc.InstallOnline()
+	time.Sleep(100 * time.Millisecond)
+	if v := o.svc.OnlineView(); v.Phase != OnlineInstalling {
+		t.Fatalf("%+v", v)
+	}
+}
+
+func TestRetryUsesKeptFile(t *testing.T) {
+	o := newOnlineKit(t, newUpdateKit(t), newer)
+	o.fast(20*time.Millisecond, time.Hour)
+	o.svc.CheckOnline()
+	o.svc.InstallOnline()
+	o.waitPhase(t, OnlineFailed)
+	o.svc.InstallOnline()
+	if n := o.rel.downloads.Load(); n != 1 {
+		t.Fatalf("%d downloads", n)
+	}
+	if o.tasks != 2 {
+		t.Fatalf("%d tasks", o.tasks)
+	}
+}
+
+// A file chosen by hand is watched the same way.
+func TestChosenFileIsWatched(t *testing.T) {
+	k := newUpdateKit(t)
+	o := newOnlineKit(t, k, newer)
+	o.fast(20*time.Millisecond, time.Hour)
+	u, err := chooseUpdate(updateDir(o.svc.cfg.Dir), k.file(newer, release.ModeProduction), k.pub, release.ModeProduction, config.Version)
+	if err != nil {
+		t.Fatal(err)
+	}
+	o.svc.server = &Server{cfg: o.svc.cfg, update: u}
+	defer func() { o.svc.server = nil }()
+	if err := o.svc.InstallUpdate(); err != nil {
+		t.Fatal(err)
+	}
+	if v := o.waitPhase(t, OnlineFailed); v.Latest != newer || o.rel.downloads.Load() != 0 {
+		t.Fatalf("%+v, %d downloads", v, o.rel.downloads.Load())
 	}
 }
