@@ -203,14 +203,22 @@ func TestParseArgsReopen(t *testing.T) {
 	}
 }
 
-// The task that opens the teacher program after an update: for the person
-// logged on, with their own rights, only when setup asks.
+// The task that opens the teacher program: at every logon, and when setup asks
+// after an update. For the person logged on, with their own rights. Closing the
+// program keeps it closed, and registering the task starts nothing.
 func TestOpenTaskXML(t *testing.T) {
 	text := decodeTask(t, openTaskXML(`C:\Program Files\A & B\sinif.exe`))
 	var task struct {
 		RegistrationInfo struct{ SecurityDescriptor string }
-		Triggers         *struct{}
-		Principals       struct {
+		Triggers         struct {
+			LogonTrigger *struct {
+				Enabled    string
+				UserId     string
+				Repetition *struct{}
+			}
+			RegistrationTrigger *struct{}
+		}
+		Principals struct {
 			Principal struct{ GroupId, RunLevel string }
 		}
 		Actions struct {
@@ -220,8 +228,12 @@ func TestOpenTaskXML(t *testing.T) {
 	if err := xml.Unmarshal([]byte(text), &task); err != nil {
 		t.Fatal(err)
 	}
+	logon := task.Triggers.LogonTrigger
+	if logon == nil || logon.Enabled != "true" || logon.UserId != "" || logon.Repetition != nil || task.Triggers.RegistrationTrigger != nil {
+		t.Fatalf("triggers: %s", text)
+	}
 	p, e := task.Principals.Principal, task.Actions.Exec
-	if task.RegistrationInfo.SecurityDescriptor != taskSDDL || task.Triggers != nil || p.GroupId != "S-1-5-32-545" || p.RunLevel != "LeastPrivilege" ||
+	if task.RegistrationInfo.SecurityDescriptor != taskSDDL || p.GroupId != "S-1-5-32-545" || p.RunLevel != "LeastPrivilege" ||
 		e.Command != `C:\Program Files\A & B\sinif.exe` || e.Arguments != "" || strings.Contains(text, "--background") {
 		t.Fatalf("%+v", task)
 	}

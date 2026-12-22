@@ -31,7 +31,7 @@ Bilinen sınırlar [CLAUDE.md](CLAUDE.md) dosyasının sonundadır.
 
 ## Kurulum
 
-Tek bir dosya vardır: `Sinif-Kurulum-<sürüm>-windows-amd64.exe`. Hem öğretmen hem öğrenci bilgisayarına bu dosya kurulur; rol kurulurken seçilir. Yönetici hesabı gerekir. Öğrenci programı oturum açılınca kendiliğinden başlar. Dosya [GitHub'daki son sürüm sayfasındadır](https://github.com/Eren-Seyfi/derslik/releases/latest).
+Tek bir dosya vardır: `Sinif-Kurulum-<sürüm>-windows-amd64.exe`. Hem öğretmen hem öğrenci bilgisayarına bu dosya kurulur; rol kurulurken seçilir. Yönetici hesabı gerekir. Öğretmen ve öğrenci programları oturum açılınca kendiliğinden başlar. Dosya [GitHub'daki son sürüm sayfasındadır](https://github.com/Eren-Seyfi/derslik/releases/latest).
 
 1. Öğretmen bilgisayarında kurulum dosyasını açın, **Öğretmen bilgisayarı**nı seçin ve program açılınca bir parola belirleyin.
 2. Öğrenci bilgisayarlarında aynı dosyayı açıp **Öğrenci bilgisayarı**nı seçin.

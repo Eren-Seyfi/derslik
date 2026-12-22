@@ -187,19 +187,25 @@ const updateTaskName = "SinifGuncelle"
 // openTaskName runs openTaskXML.
 const openTaskName = "SinifAc"
 
-// openTaskXML describes the task that opens the teacher program again after
-// the update task installed a new version. It has no trigger: setup starts it,
-// and it runs for the people logged on, with their own rights, so that no
-// window opens as SYSTEM.
+// openTaskXML describes the task that opens the teacher program: at every
+// logon, and again after the update task installed a new version, when setup
+// starts it. It runs for the people logged on, with their own rights, so that
+// no window opens as SYSTEM. Unlike the student's task it does not repeat: a
+// teacher who closes the program keeps it closed.
 func openTaskXML(exe string) []byte {
 	var path strings.Builder
 	xml.EscapeText(&path, []byte(exe))
 	return taskFile(`<?xml version="1.0" encoding="UTF-16"?>
 <Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
   <RegistrationInfo>
-    <Description>Sınıf yönetiminin öğretmen programını güncellemeden sonra yeniden açar.</Description>
+    <Description>Sınıf yönetiminin öğretmen programını oturum açılınca ve güncellemeden sonra açar.</Description>
     <SecurityDescriptor>` + taskSDDL + `</SecurityDescriptor>
   </RegistrationInfo>
+  <Triggers>
+    <LogonTrigger>
+      <Enabled>true</Enabled>
+    </LogonTrigger>
+  </Triggers>
   <Principals>
     <Principal id="Users">
       <GroupId>S-1-5-32-545</GroupId>
