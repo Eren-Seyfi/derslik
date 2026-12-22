@@ -186,7 +186,7 @@ func (s *Setup) setUpTeacher() error {
 	// The teacher program leaves an update from GitHub here, as the student
 	// program does one from its teacher; the update task installs it and has
 	// the program opened again.
-	if err := acl.SharedDir(filepath.Join(s.data, string(config.RoleTeacher), config.UpdateInboxDir)); err != nil {
+	if err := acl.SharedSubDir(filepath.Join(s.data, string(config.RoleTeacher), config.UpdateInboxDir)); err != nil {
 		return err
 	}
 	if err := s.createTask(updateTaskName, updateTaskXML(s.exe())); err != nil {

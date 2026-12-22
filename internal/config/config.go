@@ -72,7 +72,7 @@ type Options struct {
 	// The two steps that need administrator rights. They open no window.
 	Prepare     bool   // create the student identity; run by setup
 	SavePairing string // store a teacher; started by the pairing window
-	ApplyUpdate bool   // install an update the student took; run by the update task as SYSTEM
+	ApplyUpdate bool   // install an update left for the update task; run by it as SYSTEM
 }
 
 // FirstPairingDir, below StudentDir, takes a computer's first teacher.
@@ -147,10 +147,16 @@ func Parse(args []string) (Options, error) {
 	if !o.Role.Valid() {
 		return o, fmt.Errorf("geçersiz rol: %q", o.Role)
 	}
-	if (o.Pair || o.Prepare || o.SavePairing != "" || o.ApplyUpdate) && o.Role != RoleStudent {
-		return o, errors.New("eşleştirme yalnızca öğrenci bilgisayarında kullanılabilir")
+	return o, checkRoleFlags(o)
+}
+
+// checkRoleFlags refuses what only the other role runs. The update task runs
+// on both.
+func checkRoleFlags(o Options) error {
+	if (o.Pair || o.Prepare || o.SavePairing != "") && o.Role != RoleStudent {
+		return errors.New("eşleştirme yalnızca öğrenci bilgisayarında kullanılabilir")
 	}
-	return o, nil
+	return nil
 }
 
 // portable fills in a copy that runs without setup. It refuses to run beside

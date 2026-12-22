@@ -42,6 +42,11 @@ func SharedDir(dir string) error {
 	return secure(dir, sharedSDDL, nil)
 }
 
+// SharedSubDir is SharedDir for a directory whose parent was secured before.
+// It leaves the parent as it is: SharedDir would take back from users the
+// parent they share, such as the teacher's folder.
+func SharedSubDir(dir string) error { return secure(dir, sharedSDDL, nil) }
+
 // FirstDir makes a directory in which every user can create a file, but not
 // change one. Its parent must have been secured before.
 func FirstDir(dir string) error { return take(dir, firstSDDL) }

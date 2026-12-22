@@ -93,3 +93,33 @@ func TestFirstDir(t *testing.T) {
 		t.Errorf("somebody else may write: %s", sd)
 	}
 }
+
+// A shared folder inside the teacher's shared folder leaves the teacher's
+// folder shared: the teacher program must still write its files there.
+func TestSharedSubDirKeepsParent(t *testing.T) {
+	if !windows.GetCurrentProcessToken().IsElevated() {
+		t.Skip("needs administrator rights")
+	}
+	teacher := filepath.Join(t.TempDir(), "Sinif", "teacher")
+	if err := SharedDir(teacher); err != nil {
+		t.Fatal(err)
+	}
+	dacl := func(dir string) string {
+		sd, err := windows.GetNamedSecurityInfo(dir, windows.SE_FILE_OBJECT, windows.DACL_SECURITY_INFORMATION)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return sd.String()
+	}
+	before := dacl(teacher)
+	inbox := filepath.Join(teacher, "gelen-guncelleme")
+	if err := SharedSubDir(inbox); err != nil {
+		t.Fatal(err)
+	}
+	if after := dacl(teacher); after != before {
+		t.Fatalf("the teacher folder changed:\n%s\n%s", before, after)
+	}
+	if got := dacl(inbox); !strings.Contains(got, ";0x1201bf;;;BU)") && !strings.Contains(got, ";0x1301bf;;;BU)") {
+		t.Fatalf("the inbox is not shared: %s", got)
+	}
+}

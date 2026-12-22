@@ -79,3 +79,21 @@ func TestPortable(t *testing.T) {
 		t.Fatal("--apply-update needs setup")
 	}
 }
+
+// The update task installs on both kinds of computer; the pairing steps belong
+// to students only.
+func TestRoleOnlyFlags(t *testing.T) {
+	if err := checkRoleFlags(Options{Role: RoleTeacher, ApplyUpdate: true}); err != nil {
+		t.Fatalf("--apply-update on a teacher: %v", err)
+	}
+	for _, o := range []Options{{Pair: true}, {Prepare: true}, {SavePairing: "x"}} {
+		o.Role = RoleTeacher
+		if checkRoleFlags(o) == nil {
+			t.Errorf("teacher accepted %+v", o)
+		}
+		o.Role = RoleStudent
+		if err := checkRoleFlags(o); err != nil {
+			t.Errorf("student refused %+v: %v", o, err)
+		}
+	}
+}
