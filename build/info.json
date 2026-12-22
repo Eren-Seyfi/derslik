@@ -1,9 +1,9 @@
 {
-	"fixed": { "file_version": "0.11.3" },
+	"fixed": { "file_version": "0.11.4" },
 	"info": {
 		"0000": {
-			"ProductVersion": "0.11.3",
-			"FileVersion": "0.11.3",
+			"ProductVersion": "0.11.4",
+			"FileVersion": "0.11.4",
 			"FileDescription": "Sınıf yönetimi",
 			"ProductName": "Sınıf",
 			"CompanyName": "Eren Seyfi",
