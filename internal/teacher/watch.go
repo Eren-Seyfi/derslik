@@ -3,7 +3,6 @@ package teacher
 import (
 	"errors"
 	"io/fs"
-	"os"
 	"path/filepath"
 	"time"
 
@@ -22,11 +21,19 @@ var (
 // says so. A file the task never took is removed, so that it does not install
 // later, at start-up, without anybody waiting for it.
 func (s *Service) watchTask(version string, since time.Time) {
-	staged := filepath.Join(s.cfg.Dir, config.UpdateInboxDir, config.StagedUpdate)
 	fail := func(err error) {
 		s.cfg.Log.Warn("güncelleme kurulamadı", "sürüm", version, "hata", err)
 		s.setOnline(func(o *onlineState) { o.phase, o.err = OnlineFailed, protocol.ShortReason(err.Error()) })
 	}
+	// The inbox lies in the folder every user may write: it is opened once,
+	// refusing a link, and looked at only through that, so that swapping it
+	// later leads nowhere.
+	inbox, err := openUpdateDir(filepath.Join(s.cfg.Dir, config.UpdateInboxDir))
+	if err != nil {
+		fail(err)
+		return
+	}
+	defer inbox.Close()
 	taken := false
 	deadline := since.Add(s.taskWithin)
 	tick := time.NewTicker(s.watchEvery)
@@ -38,10 +45,10 @@ func (s *Service) watchTask(version string, since time.Time) {
 		case <-tick.C:
 		}
 		if !taken {
-			if _, err := os.Lstat(staged); errors.Is(err, fs.ErrNotExist) {
+			if _, err := inbox.Lstat(config.StagedUpdate); errors.Is(err, fs.ErrNotExist) {
 				taken, deadline = true, time.Now().Add(s.setupWithin)
 			} else if time.Now().After(deadline) {
-				os.Remove(staged) // a link goes, not what it points at
+				inbox.Remove(config.StagedUpdate) // a link goes, not what it points at
 				fail(errTaskIdle)
 				return
 			}

@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -294,5 +295,31 @@ func TestChosenFileIsWatched(t *testing.T) {
 	}
 	if v := o.waitPhase(t, OnlineFailed); v.Latest != newer || o.rel.downloads.Load() != 0 {
 		t.Fatalf("%+v, %d downloads", v, o.rel.downloads.Load())
+	}
+}
+
+// Once the inbox is a link, the watch deletes nothing through it.
+func TestWatchDeletesNothingThroughLink(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("links need rights on Windows")
+	}
+	o := newOnlineKit(t, newUpdateKit(t), newer)
+	o.fast(30*time.Millisecond, time.Hour)
+	elsewhere := t.TempDir()
+	bait := filepath.Join(elsewhere, config.StagedUpdate)
+	os.WriteFile(bait, []byte("x"), 0o644)
+	inbox := filepath.Join(o.svc.cfg.Dir, config.UpdateInboxDir)
+	o.svc.cfg.RunUpdateTask = func() error {
+		// Swapped for a link while the watch runs.
+		if err := os.Rename(inbox, inbox+".eski"); err != nil {
+			return err
+		}
+		return os.Symlink(elsewhere, inbox)
+	}
+	o.svc.CheckOnline()
+	o.svc.InstallOnline()
+	o.waitPhase(t, OnlineFailed)
+	if _, err := os.Stat(bait); err != nil {
+		t.Fatal("deleted through the link: ", err)
 	}
 }
