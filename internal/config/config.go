@@ -21,7 +21,7 @@ const (
 func (r Role) Valid() bool { return r == RoleStudent || r == RoleTeacher }
 
 // Version is the application version shown to the other side.
-var Version = "0.11.4"
+var Version = "0.12.0"
 
 // UpdateRepo is the GitHub repository (owner/name) whose newest release the
 // teacher program checks at start-up, the program's only way to the internet.
