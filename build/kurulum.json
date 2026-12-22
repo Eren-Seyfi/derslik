@@ -1,8 +1,8 @@
 {
-	"fixed": { "file_version": "0.11.2" },
+	"fixed": { "file_version": "0.11.3" },
 	"info": {
 		"0000": {
-			"ProductVersion": "0.11.2",
+			"ProductVersion": "0.11.3",
 			"FileDescription": "Sınıf kurulumu",
 			"ProductName": "Sınıf"
 		}
