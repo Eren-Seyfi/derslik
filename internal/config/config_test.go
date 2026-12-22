@@ -58,28 +58,6 @@ func TestUnknownFlagIsRejected(t *testing.T) {
 	}
 }
 
-func TestPortable(t *testing.T) {
-	var o Options
-	if err := o.portable(RoleStudent, func() bool { return false }); err != nil {
-		t.Fatal(err)
-	}
-	if !o.Portable || o.Role != RoleStudent || o.DataDir == "" {
-		t.Fatalf("got %+v", o)
-	}
-	o = Options{}
-	if err := o.portable(RoleTeacher, func() bool { return true }); err == nil {
-		t.Fatal("must not run beside an installed copy")
-	}
-	o = Options{Prepare: true}
-	if err := o.portable(RoleStudent, func() bool { return false }); err == nil {
-		t.Fatal("--prepare needs setup")
-	}
-	o = Options{ApplyUpdate: true}
-	if err := o.portable(RoleStudent, func() bool { return false }); err == nil {
-		t.Fatal("--apply-update needs setup")
-	}
-}
-
 // The update task installs on both kinds of computer; the pairing steps belong
 // to students only.
 func TestRoleOnlyFlags(t *testing.T) {

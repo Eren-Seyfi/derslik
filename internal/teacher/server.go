@@ -88,14 +88,12 @@ type ServerConfig struct {
 	ReleaseKey ed25519.PublicKey
 	// BuildMode is config.BuildMode; empty means production.
 	BuildMode string
-	// Portable is set in the copy that runs without setup: it cannot update itself.
-	Portable bool
 	// PickUpdate asks for an update file; "" means none.
 	PickUpdate func() (string, error)
 	// RunInstaller starts a setup program with administrator rights.
 	RunInstaller func(exe string) error
 	// RunUpdateTask starts the update task, which installs what this program
-	// left in its UpdateInboxDir; nil without one (the portable copy).
+	// left in its UpdateInboxDir; nil without one.
 	RunUpdateTask func() error
 	// Releases is asked for a newer version at start-up and every 6 hours; nil asks nobody.
 	Releases Releases

@@ -88,9 +88,6 @@ func cutNotes(s string) string {
 	return s[:end] + "…"
 }
 
-// Page is where people download the program by hand.
-func (s Source) Page() string { return "https://github.com/" + s.Repo + "/releases/latest" }
-
 func (s Source) get(ctx context.Context, address string) (*http.Response, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, address, nil)
 	if err != nil {

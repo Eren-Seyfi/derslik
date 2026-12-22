@@ -12,20 +12,6 @@ Bu belge, programı okul bilgisayarlarına kuran kişi içindir. Windows 10 veya
 
 Öğrenci programı bundan sonra her oturum açıldığında kendiliğinden başlar. Kapatılırsa en geç bir dakika içinde yeniden açılır.
 
-## Kurulumsuz kullanım (taşınabilir sürüm)
-
-Denemek veya kısa süre kullanmak için kurulum gerekmez. Öğretmen bilgisayarında `Sinif-Ogretmen-<sürüm>-windows-amd64.exe`, öğrenci bilgisayarlarında `Sinif-Ogrenci-<sürüm>-windows-amd64.exe` dosyasına çift tıklamak yeter. Yönetici hesabı gerekmez.
-
-- Windows "kişisel bilgisayarınızı korudu" derse **Ek bilgi**, sonra **Yine de çalıştır**a basın.
-- Öğretmen programı ilk açıldığında Windows Güvenlik Duvarı erişim izni sorar. **Özel ağlar**ı işaretleyip **Erişime izin ver**e basın. Bunun için yönetici parolası istenebilir. İzin verilmezse öğrenciler öğretmeni bulamaz.
-- Programlar kendiliğinden başlamaz. Öğrenci programı her oturum açıldığında elle açılmalıdır. Kapatılırsa izleme de biter.
-- Veriler o Windows kullanıcısının `%LOCALAPPDATA%\Sinif` klasöründe durur. Farklı Windows hesapları ayrı bilgisayar gibi görünür ve ayrı eşleştirilir.
-- Öğrenci kendi eşleşme dosyasını silebilir veya değiştirebilir. Bu korumayı istiyorsanız kurulumlu sürümü kullanın.
-- Kurulumlu sürüm bulunan bir bilgisayarda taşınabilir sürüm açılmaz.
-- Bilgisayarda Microsoft Edge WebView2 Runtime kurulu olmalıdır. Windows 10 ve 11'de genelde kuruludur.
-
-Eşleştirme kurulumlu sürümle aynıdır (aşağıya bakın). Öğrenci başka bir öğretmene geçerken yönetici izni istenmez.
-
 ## Eşleştirme
 
 Her öğrenci bilgisayarı bir kez eşleştirilir. İki bilgisayar aynı ağda olmalıdır. Kod yazmak gerekmez.
@@ -115,8 +101,6 @@ Programın internete çıktığı tek yer budur. GitHub'a yalnızca programın s
 
 **Bilgi**'nin "Bu bilgisayar" bölümü programın son güncellendiği zamanı, GitHub'a son ve sonraki bakış zamanını ve sürüm notlarını (yeni sürüm varsa onun, yoksa kurulu sürümün) gösterir.
 
-Taşınabilir öğretmen programı yeni sürümü yalnızca haber verir ve indirileceği adresi gösterir.
-
 ### Dosyayla
 
 Öğretmen bilgisayarında:
@@ -131,8 +115,6 @@ Ders, yayın, kilit veya dosya gönderimi sürerken öğrenciler güncellenmez. 
 Bir öğrenci öğretmenden yeni sürümdeyse öğretmen ekranında uyarı çıkar; öğretmen bilgisayarını güncelleyin.
 
 Öğrenci, simgenin sağ tık menüsündeki **Bilgi** ile sürümünü ve son güncellemenin sonucunu görür, gerekirse **Öğretmenden güncelleme iste**'ye basar. Güncellemeyi öğrenci programı değil, kurulumun eklediği `SinifGuncelle` zamanlanmış görevi kurar.
-
-Taşınabilir `Sinif-Ogretmen-…` ve `Sinif-Ogrenci-…` dosyaları uzaktan güncellenmez; yeni dosyaları elle dağıtın.
 
 ## Disk imajıyla kopyalanan bilgisayarlar
 
@@ -173,6 +155,14 @@ Yeni bilgisayara taşıdıktan sonra eskisinde programı kaldırın. Aynı kimli
 
 Yedek parolası unutulursa dosya açılamaz.
 
+## Taşınabilir sürümden geçiş
+
+0.12'den önce kurulmadan çalışan `Sinif-Ogretmen-…` ve `Sinif-Ogrenci-…` dosyaları da vardı. Bunlar artık yapılmıyor ve kendilerini güncellemiyor. Bu dosyaları kullanan bilgisayarlara kurulum dosyasını kurun:
+
+1. **Öğretmen bilgisayarı:** Taşınabilir öğretmen programında **Yedek al**a basın. Programı kapatın. Kurulum dosyasıyla **Öğretmen bilgisayarı**nı kurun. Program açılınca parola ekranında **Yedeğim var, geri yükle**ye basın. Öğretmen kimliği ve cihaz listesi geri gelir; öğrenciler yeniden eşleştirilmez.
+2. **Öğrenci bilgisayarları:** Taşınabilir öğrenci programını kapatın, kurulum dosyasıyla **Öğrenci bilgisayarı**nı kurun ve bilgisayarı yeniden eşleştirin. Kurulan program yeni bir kimlik oluşturur; öğretmen ekranındaki eski kaydı silin.
+3. Taşınabilir dosyaları silin. Kurulu program bulunan bilgisayarda bu dosyalar zaten açılmaz. Taşınabilir sürümün verileri her Windows hesabının `%LOCALAPPDATA%\Sinif` klasöründe kalır; isterseniz `hatirlanan` dışındaki her şeyi silin. `hatirlanan`, kurulu öğretmen programının parolayı hatırladığı yerdir.
+
 ## Kaldırma ve rol değiştirme
 
 Windows'un **Yüklü uygulamalar** listesinden **Sınıf Yönetimi**ni kaldırın. Yönetici izni gerekir. Rolü değiştirmek için programı kaldırıp diğer rolle yeniden kurun.
@@ -190,8 +180,6 @@ Windows Defender kurulumdan sonra `C:\Program Files\Sinif\sinif.exe` dosyasını
 4. Hatalı tespiti Microsoft'a bildirin: [microsoft.com/wdsi/filesubmission](https://www.microsoft.com/wdsi/filesubmission). Dosya olarak kurulum dosyasını gönderin, tespit adını yazın. Microsoft dosyayı temiz bulursa Defender'ın tanımları güncellenir ve dosya başka bilgisayarlarda da silinmez.
 
 Bütün laboratuvarda aynı sorun çıkıyorsa okulun BT yöneticisi kendi kararıyla Defender'a dışlama ekleyebilir. Bu, Grup İlkesi'nde (**Bilgisayar Yapılandırması** > **Yönetim Şablonları** > **Windows Bileşenleri** > **Microsoft Defender Virüsten Koruma** > **Dışlamalar** > **Yol Dışlamaları**) ya da Intune'da yapılır. Dışlamayı dar tutun: yalnızca `C:\Program Files\Sinif\sinif.exe` dosyasını ekleyin, klasörün tamamını eklemeyin. Yol dışlaması güncellemeden sonra da geçerli kalır. Dışlanan dosya taranmaz. Uzaktan güncellemeler yine de yayın anahtarıyla doğrulanır; bu denetim Defender'a bağlı değildir.
-
-Taşınabilir dosyalar (`Sinif-Ogretmen-…`, `Sinif-Ogrenci-…`) için de aynı adımlar geçerlidir. Bu dosyalar güncellenmez; dışlamaya dosyanın kendi yolunu yazın ve yeni sürümde yolu yenileyin.
 
 ## Bilmeniz gerekenler
 

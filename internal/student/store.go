@@ -24,12 +24,10 @@ type Record struct {
 	PairedAt    time.Time            `json:"pairedAt"`
 }
 
-// Store is the student data directory. In normal mode it is only read, except
-// for the first teacher, see SaveFirst. A portable store belongs to the Windows
-// user and is written without administrator rights or permissions of its own.
+// Store is the student data directory. The program only reads it, except for
+// the first teacher, see SaveFirst.
 type Store struct {
-	Dir      string
-	Portable bool
+	Dir string
 }
 
 func (s Store) identityPath() string { return filepath.Join(s.Dir, "identity.json") }
@@ -40,9 +38,6 @@ func (s Store) firstPath() string {
 
 // Prepare creates the directory and repairs its permissions. Needs administrator rights.
 func (s Store) Prepare() error {
-	if s.Portable {
-		return os.MkdirAll(s.Dir, 0o700)
-	}
 	if err := acl.Dir(s.Dir, s.identityPath(), s.pairingPath()); err != nil {
 		return err
 	}
@@ -53,7 +48,7 @@ func (s Store) Prepare() error {
 // administrator rights.
 func (s Store) CreateIdentity() (*identity.Identity, error) {
 	id, err := identity.LoadOrCreateMachine(s.identityPath())
-	if err != nil || s.Portable {
+	if err != nil {
 		return id, err
 	}
 	return id, acl.File(s.identityPath())
@@ -102,9 +97,9 @@ func (s Store) SaveFirst(r Record) error {
 	return errors.Join(err, f.Sync(), f.Close())
 }
 
-// SavePairing stores any teacher. Needs administrator rights unless portable.
+// SavePairing stores any teacher. Needs administrator rights.
 func (s Store) SavePairing(r Record) error {
-	if err := config.WriteJSON(s.pairingPath(), r); err != nil || s.Portable {
+	if err := config.WriteJSON(s.pairingPath(), r); err != nil {
 		return err
 	}
 	return acl.File(s.pairingPath())

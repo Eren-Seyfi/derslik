@@ -2,16 +2,20 @@ package student
 
 import (
 	"path/filepath"
+	"runtime"
 	"testing"
 	"time"
 
 	"derslik/internal/identity"
 )
 
-// A portable store works without administrator rights and lets its user
-// replace the teacher.
-func TestPortableStore(t *testing.T) {
-	s := Store{Dir: filepath.Join(t.TempDir(), "student"), Portable: true}
+// The store keeps the identity it made, and a teacher stored later replaces
+// the earlier one.
+func TestStoreKeepsIdentityAndTeacher(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("needs administrator rights")
+	}
+	s := Store{Dir: filepath.Join(t.TempDir(), "student")}
 	if err := s.Prepare(); err != nil {
 		t.Fatal(err)
 	}

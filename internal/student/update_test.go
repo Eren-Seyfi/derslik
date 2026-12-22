@@ -101,7 +101,6 @@ func TestUpdateRefused(t *testing.T) {
 		"not newer": {func(*updateTest) {}, "0.9.4"},
 		"older":     {func(*updateTest) {}, "0.9.0"},
 		"locked":    {func(x *updateTest) { x.busy = true }, "0.10.0"},
-		"portable":  {func(x *updateTest) { x.u.inbox.Portable = true }, "0.10.0"},
 		"no key":    {func(x *updateTest) { x.u.inbox.Key = nil }, "0.10.0"},
 		"no task":   {func(x *updateTest) { x.u.inbox.Apply = nil }, "0.10.0"},
 	} {

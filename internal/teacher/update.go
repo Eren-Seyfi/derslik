@@ -240,7 +240,6 @@ func copyFile(src, dst string) error {
 // UpdateView is the information page of the teacher program.
 type UpdateView struct {
 	Own        string         `json:"own"`        // this program's version
-	Portable   bool           `json:"portable"`   // cannot update itself
 	Package    string         `json:"package"`    // version of the chosen file, empty if none
 	CanInstall bool           `json:"canInstall"` // the file is newer than this program
 	Newest     string         `json:"newest"`     // of a student, if newer than this program
@@ -308,13 +307,13 @@ func (s *Server) busy() string {
 // UpdateView describes versions for the information page.
 func (s *Server) UpdateView() UpdateView {
 	own := s.ownVersion()
-	v := UpdateView{Own: own, Portable: s.cfg.Portable, Students: map[string]int{}, Enabled: len(s.cfg.ReleaseKey) > 0,
+	v := UpdateView{Own: own, Students: map[string]int{}, Enabled: len(s.cfg.ReleaseKey) > 0,
 		LastFailure: lastFailure(s.cfg.UpdateResult, own)}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.update != nil {
 		v.Package = s.update.h.Version
-		v.CanInstall = release.Newer(v.Package, own) && !s.cfg.Portable
+		v.CanInstall = release.Newer(v.Package, own)
 	}
 	count := func(version string) {
 		if version == "" {

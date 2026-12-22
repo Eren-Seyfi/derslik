@@ -22,7 +22,6 @@ type InfoState struct {
 	State          string `json:"state"` // student.Update… or empty while not connected
 	Percent        int    `json:"percent"`
 	Error          string `json:"error"`
-	Portable       bool   `json:"portable"`
 	CanRequest     bool   `json:"canRequest"`
 }
 
@@ -32,7 +31,6 @@ type InfoPage struct {
 	mu        sync.Mutex
 	update    student.UpdateState
 	connected bool
-	portable  bool
 	store     student.Store
 	request   func()
 	app       *application.App
@@ -46,7 +44,7 @@ func (p *InfoPage) State() InfoState {
 }
 
 func (p *InfoPage) stateLocked() InfoState {
-	s := InfoState{Version: config.Version, Portable: p.portable}
+	s := InfoState{Version: config.Version}
 	if rec, err := p.store.Pairing(); err == nil && rec != nil {
 		s.Teacher = rec.TeacherName
 	}
@@ -55,7 +53,7 @@ func (p *InfoPage) stateLocked() InfoState {
 	}
 	if p.connected {
 		s.TeacherVersion, s.State, s.Percent, s.Error = p.update.TeacherVersion, p.update.State, p.update.Percent, p.update.Error
-		s.CanRequest = !p.portable && (s.State == student.UpdateFailedState || s.State == student.UpdateTeacherNewer)
+		s.CanRequest = s.State == student.UpdateFailedState || s.State == student.UpdateTeacherNewer
 	}
 	return s
 }
@@ -148,7 +146,6 @@ func updateInbox(opts config.Options, page *InfoPage) student.UpdateInbox {
 		ResultFile: filepath.Join(opts.StudentDir(), config.UpdateResult),
 		Key:        key,
 		Mode:       releaseMode(),
-		Portable:   opts.Portable,
 		Apply: func() error {
 			page.installing()
 			return startUpdateTask()

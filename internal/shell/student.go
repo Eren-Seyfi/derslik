@@ -36,9 +36,9 @@ func runStudent(assets fs.FS, icon, trayIcon []byte, opts config.Options) error 
 	files := &FilesPage{}
 	cast := &BroadcastPage{}
 	o := baseOptions(assets, icon, opts, "student", log, cast.serve)
-	store := student.Store{Dir: opts.StudentDir(), Portable: opts.Portable}
-	info := &InfoPage{store: store, portable: opts.Portable}
-	if config.DevBuild || opts.Portable { // setup does this on an installed computer
+	store := student.Store{Dir: opts.StudentDir()}
+	info := &InfoPage{store: store}
+	if config.DevBuild { // setup does this on an installed computer
 		if err := createIdentity(store); err != nil {
 			return err
 		}
@@ -46,10 +46,6 @@ func runStudent(assets fs.FS, icon, trayIcon []byte, opts config.Options) error 
 	var window *pairWindow
 	pair := student.NewPairMode(store, studentName(), student.DefaultNetwork(), log, savePairing(store), func() { window.show() })
 	pair.Prepare = func() error { return runElevated("--prepare") }
-	pair.Portable = opts.Portable
-	if opts.Portable {
-		pair.Prepare = func() error { return createIdentity(store) }
-	}
 	o.Services = []application.Service{application.NewService(page), application.NewService(cast), application.NewService(pair),
 		application.NewService(lockPage), application.NewService(files), application.NewService(info)}
 	// Starting the program again is how to get its window back. The scheduled

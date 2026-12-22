@@ -11,7 +11,7 @@
   const online = $derived(room.online);
   // A newer version, from GitHub or a try that failed, to install from here.
   const fromGitHub = $derived(
-    !!online && !online.portable && (online.phase === OnlinePhase.OnlineAvailable || online.phase === OnlinePhase.OnlineFailed),
+    !!online && (online.phase === OnlinePhase.OnlineAvailable || online.phase === OnlinePhase.OnlineFailed),
   );
   // The file can be handed out only at this computer's own version.
   const canHandOut = $derived(!!view && view.package === view.own);
@@ -55,9 +55,6 @@
         <p class="new">Yeni sürüm hazır: {view.package}</p>
         <button class="primary" onclick={() => act(() => Service.InstallUpdate(), "computer")} disabled={busy}>Bu bilgisayarı güncelle</button>
         <p class="soft">Program kapanıp yeni sürümle yeniden açılacak.</p>
-      {:else if view.portable}
-        <p class="soft">Taşınabilir sürüm kendini güncellemez. Yeni Sinif-Ogretmen dosyasını kullanın.</p>
-        {#if online?.latest}<p class="soft">Yeni sürüm {online.latest}: {online.page}</p>{/if}
       {:else}
         <p class="current">Güncel</p>
       {/if}
@@ -66,7 +63,7 @@
         {#each checkLines(online) as line (line)}<p class="soft">{line}</p>{/each}
       {/if}
       <Notes title={notes.title} text={notes.text} />
-      {#if online && !online.portable}
+      {#if online}
         <label class="switch">
           <input type="checkbox" role="switch" checked={online.auto} disabled={busy}
             onchange={(e) => act(() => Service.SetAutoUpdate(e.currentTarget.checked), "computer")} />

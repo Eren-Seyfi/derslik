@@ -68,7 +68,7 @@
   {:else if pair?.linking}
     <h1>Bağlanılıyor</h1>
     <p class="done">Öğretmen kaydediliyor.</p>
-    {#if pair.currentName && pair.changeNeedsAdmin}
+    {#if pair.currentName}
       <p>Bu bilgisayarın öğretmeni değişiyorsa Windows yönetici izni ister. <strong>Evet</strong> deyin, sonra açılan soruyu onaylayın. Pencereyi görmüyorsanız görev çubuğunda yanıp sönen simgeye tıklayın.</p>
     {/if}
   {:else if pair?.request}
@@ -81,7 +81,7 @@
     {#if pair.sameTeacher}
       <p class="note">Bu bilgisayar zaten bu öğretmene bağlı. Onaylarsanız öğretmenin listesine yeniden eklenir.</p>
     {:else if pair.currentName}
-      <p class="note">Şu anda <strong>{pair.currentName}</strong> ile eşleşmiş. Onaylarsanız bu öğretmen onun yerini alır{pair.changeNeedsAdmin ? "; bunun için yönetici izni gerekir" : ""}.</p>
+      <p class="note">Şu anda <strong>{pair.currentName}</strong> ile eşleşmiş. Onaylarsanız bu öğretmen onun yerini alır; bunun için yönetici izni gerekir.</p>
     {/if}
     <p class="soft">Adres {pair.requestFrom}, parmak izi {pair.requestPrint}. Tanımadığınız bir istekse reddedin.</p>
   {:else if pair}

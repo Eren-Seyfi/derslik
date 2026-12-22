@@ -17,7 +17,6 @@ import (
 type Releases interface {
 	Latest(context.Context) (online.Latest, error)
 	Download(context.Context, online.Latest, io.Writer, func(done int64)) error
-	Page() string
 }
 
 // OnlinePhase is how far a new version from GitHub got.
@@ -38,8 +37,6 @@ type OnlineView struct {
 	Percent     int         `json:"percent"`     // downloaded
 	Error       string      `json:"error"`       // why it failed
 	Auto        bool        `json:"auto"`        // install without asking
-	Portable    bool        `json:"portable"`    // only tells; Page is where to get it
-	Page        string      `json:"page"`        //
 	LastFailure string      `json:"lastFailure"` // why setup failed the last time
 
 	// Times are Unix milliseconds, 0 when there is none.
@@ -81,9 +78,8 @@ func (s *Service) OnlineView() OnlineView {
 	o := s.online
 	s.omu.Unlock()
 	v := OnlineView{Phase: o.phase, Latest: o.latest.Version, Percent: o.percent, Error: o.err,
-		Auto: loadSettings(s.cfg.Dir).AutoUpdate, Portable: s.cfg.Portable, LastFailure: lastFailure(s.cfg.UpdateResult, config.Version)}
+		Auto: loadSettings(s.cfg.Dir).AutoUpdate, LastFailure: lastFailure(s.cfg.UpdateResult, config.Version)}
 	if s.cfg.Releases != nil {
-		v.Page = s.cfg.Releases.Page()
 		v.Checks = true
 	}
 	if !o.checkedAt.IsZero() {
@@ -182,7 +178,7 @@ func (s *Service) checkOnline(atStart bool) {
 		return
 	}
 	s.cfg.Log.Info("GitHub'da yeni sürüm var", "sürüm", l.Version)
-	if atStart && loadSettings(s.cfg.Dir).AutoUpdate && !s.cfg.Portable {
+	if atStart && loadSettings(s.cfg.Dir).AutoUpdate {
 		if err := s.installOnline(false); err != nil {
 			s.cfg.Log.Warn("otomatik güncelleme kurulamadı", "hata", err)
 		}
@@ -194,9 +190,6 @@ func (s *Service) checkOnline(atStart bool) {
 func (s *Service) InstallOnline() error { return s.installOnline(true) }
 
 func (s *Service) installOnline(interactive bool) error {
-	if s.cfg.Portable {
-		return errors.New("Taşınabilir sürüm kendini güncellemez. Yeni Sinif-Ogretmen dosyasını indirin.")
-	}
 	s.omu.Lock()
 	o := s.online
 	start := o.phase == OnlineAvailable || o.phase == OnlineFailed

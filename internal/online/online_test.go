@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -154,11 +153,5 @@ func TestDownloadRefusesPlainRedirect(t *testing.T) {
 	err := src.Download(context.Background(), Latest{Version: "0.11.0", URL: srv.URL + "/file", Size: 1}, &bytes.Buffer{}, nil)
 	if err == nil {
 		t.Fatal("followed a plain redirect")
-	}
-}
-
-func TestPage(t *testing.T) {
-	if got := GitHub("a/b").Page(); got != fmt.Sprintf("https://github.com/%s/releases/latest", "a/b") {
-		t.Fatal(got)
 	}
 }

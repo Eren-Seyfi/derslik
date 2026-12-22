@@ -32,7 +32,6 @@ func (f *fakeReleases) Latest(context.Context) (online.Latest, error) {
 	f.asked.Add(1)
 	return f.latest, f.err
 }
-func (f *fakeReleases) Page() string { return "https://github.com/a/b/releases/latest" }
 func (f *fakeReleases) Download(_ context.Context, _ online.Latest, w io.Writer, progress func(int64)) error {
 	f.downloads.Add(1)
 	data, err := os.ReadFile(f.file)
@@ -156,20 +155,6 @@ func TestInstallOnlineBusy(t *testing.T) {
 		t.Fatalf("%+v, task %d", v, o.tasks)
 	}
 	o.svc.server = nil
-}
-
-func TestPortableOnlyTells(t *testing.T) {
-	o := newOnlineKit(t, newUpdateKit(t), newer)
-	o.svc.cfg.Portable = true
-	o.svc.SetAutoUpdate(true)
-	o.svc.checkOnline(true)
-	v := o.svc.OnlineView()
-	if v.Phase != OnlineAvailable || !v.Portable || v.Page == "" || o.rel.downloads.Load() != 0 {
-		t.Fatalf("%+v", v)
-	}
-	if err := o.svc.InstallOnline(); err == nil {
-		t.Fatal("portable copy installed")
-	}
 }
 
 func TestSetAutoUpdate(t *testing.T) {

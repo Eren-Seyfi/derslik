@@ -31,27 +31,16 @@ Bilinen sınırlar [CLAUDE.md](CLAUDE.md) dosyasının sonundadır.
 
 ## Kurulum
 
-Programı kullanmanın iki yolu vardır:
-
-| | Kurulumlu | Kurulumsuz |
-|---|---|---|
-| Dosya | `Sinif-Kurulum-<sürüm>-windows-amd64.exe` (iki rol için aynı dosya) | `Sinif-Ogretmen-<sürüm>-windows-amd64.exe` ve `Sinif-Ogrenci-<sürüm>-windows-amd64.exe` |
-| Yönetici hesabı | Gerekir | Gerekmez; güvenlik duvarı izni isteyebilir |
-| Öğrenci programı | Oturum açılınca kendiliğinden başlar | Elle açılır |
-| Uygun olduğu yer | Laboratuvarda sürekli kullanım | Deneme, kısa süreli kullanım |
-
-Dosyalar [GitHub'daki son sürüm sayfasındadır](https://github.com/Eren-Seyfi/derslik/releases/latest).
-
-**Kurulumlu:**
+Tek bir dosya vardır: `Sinif-Kurulum-<sürüm>-windows-amd64.exe`. Hem öğretmen hem öğrenci bilgisayarına bu dosya kurulur; rol kurulurken seçilir. Yönetici hesabı gerekir. Öğrenci programı oturum açılınca kendiliğinden başlar. Dosya [GitHub'daki son sürüm sayfasındadır](https://github.com/Eren-Seyfi/derslik/releases/latest).
 
 1. Öğretmen bilgisayarında kurulum dosyasını açın, **Öğretmen bilgisayarı**nı seçin ve program açılınca bir parola belirleyin.
 2. Öğrenci bilgisayarlarında aynı dosyayı açıp **Öğrenci bilgisayarı**nı seçin.
 3. Öğretmen programında **Ağı tara**ya basın, bilgisayarları işaretleyip **Seçilenlere bağlan** deyin.
 4. Her öğrenci bilgisayarında öğretmenin adını denetleyip **Onayla**ya basın.
 
-Dosyalar imzalı olmadığı için Windows uyarı gösterir: **Ek bilgi**, sonra **Yine de çalıştır**. İndirilen dosyanın bozulmadığını görmek için `certutil -hashfile <dosya> SHA256` çıktısını sürümdeki `SHA256SUMS` ile karşılaştırın.
+Dosya imzalı olmadığı için Windows uyarı gösterir: **Ek bilgi**, sonra **Yine de çalıştır**. İndirilen dosyanın bozulmadığını görmek için `certutil -hashfile <dosya> SHA256` çıktısını sürümdeki `SHA256SUMS` ile karşılaştırın.
 
-Sessiz kurulum, güncelleme, disk imajı, Deep Freeze, yedek ve kaldırma için [kurulum belgesine](docs/kurulum.md) bakın.
+Sessiz kurulum, güncelleme, disk imajı, Deep Freeze, yedek, kaldırma ve 0.12'den önceki taşınabilir sürümden geçiş için [kurulum belgesine](docs/kurulum.md) bakın.
 
 ## Geliştirme
 
@@ -88,9 +77,9 @@ make build linux,windows,macos
 
 | | `linux` | `windows` | `macos` |
 |---|---|---|---|
-| **`make build`** | `bin/Sinif-<sürüm>-linux-<mimari>-deneme` | `bin/` altında üç dosya: `Sinif-Ogretmen-<sürüm>-windows-amd64.exe`, `Sinif-Ogrenci-<sürüm>-windows-amd64.exe`, `Sinif-Kurulum-<sürüm>-windows-amd64.exe` | `bin/Sinif-<sürüm>-macos-arm64-deneme` ve `-amd64-deneme` (Apple ve Intel) |
+| **`make build`** | `bin/Sinif-<sürüm>-linux-<mimari>-deneme` | `bin/Sinif-Kurulum-<sürüm>-windows-amd64.exe` | `bin/Sinif-<sürüm>-macos-arm64-deneme` ve `-amd64-deneme` (Apple ve Intel) |
 | **`make test`** | Bütün testler | Kod denetimi ve Wine'da testler (yaklaşık 2,5 dakika) | Linux'ta kod denetimi ve arayüz testleri; Go testleri yalnızca Mac'te |
-| **`make dev`** | Derler, öğretmen ve öğrenciyi birlikte açar | `bin/gelistirme/` altına derler; Windows'ta açılır | Linux'ta yalnızca derler; Mac'te açar |
+| **`make dev`** | Derler, öğretmen ve öğrenciyi birlikte açar | `bin/gelistirme/` altına geliştirme kipinde kurulum dosyası; Windows'ta kurulur | Linux'ta yalnızca derler; Mac'te açar |
 
 Platform yazılmazsa `make build` Windows dosyalarını derler, `make test` bu bilgisayarın testlerini ve Windows kod denetimini çalıştırır, `make dev` deneme programını açmadan derler.
 
@@ -100,11 +89,10 @@ Diğer komutlar:
 
 | Komut | Yaptığı |
 |---|---|
-| `make windows` | Yalnızca iki taşınabilir dosya |
-| `make kurulum` | Yalnızca kurulum dosyası |
+| `make windows`, `make kurulum` | `make build windows` ile aynı |
 | `make check` | `make test` ve `make build windows` |
 | `make yayin-anahtari` | Güncellemeleri imzalayan anahtarı bir kez oluşturur (`~/.config/sinif/yayin-anahtari`, açık yarısı `build/yayin.pub`). Anahtarı yedekleyin, repoya koymayın. |
-| `make update` | `bin/update/` altına GitHub'a yüklenecek her şey, [Wails updater](https://wails.io/guides/updater/) standardında: WebView2'siz kurulum, iki taşınabilir dosya, imzalı güncelleme dosyası `Sinif-<sürüm>.sinifguncelleme`, `SHA256SUMS` ve yayın anahtarıyla imzalı `manifest.json` (Wails Update Manifest). Sonunda `sha256sum -c` ve `wails3 updater verify` ile denetler. Güncelleme dosyasının adı kurulu programlara gömülü olduğu için değişmez. |
+| `make update` | `bin/update/` altına GitHub'a yüklenecek her şey, [Wails updater](https://wails.io/guides/updater/) standardında: WebView2'siz kurulum, imzalı güncelleme dosyası `Sinif-<sürüm>.sinifguncelleme`, `SHA256SUMS` ve yayın anahtarıyla imzalı `manifest.json` (Wails Update Manifest). Sonunda `sha256sum -c` ve `wails3 updater verify` ile denetler. Güncelleme dosyasının adı kurulu programlara gömülü olduğu için değişmez. |
 | `make yayinla NOT="…"` | `make update`'in ürettiği her şeyi GitHub Release yapar (`production`, `gh` gerekir). `NOT` sürüm notudur; öğretmen programlarında görünür. |
 | `make dev-teacher` | Derlenmiş deneme programını öğretmen olarak açar |
 | `make dev-student PC=pc2` | Öğrenci olarak açar; her `PC` adı ayrı bir bilgisayar gibi davranır |

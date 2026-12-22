@@ -45,11 +45,8 @@ type PairState struct {
 	Address     string `json:"address"`
 	CurrentName string `json:"currentName"` // teacher paired before
 	// SameTeacher: the request comes from the teacher this computer has.
-	SameTeacher bool `json:"sameTeacher"`
-	// ChangeNeedsAdmin: replacing the current teacher asks Windows for an
-	// administrator. Not in the portable version.
-	ChangeNeedsAdmin bool   `json:"changeNeedsAdmin"`
-	PairedName       string `json:"pairedName"` // teacher paired just now
+	SameTeacher bool   `json:"sameTeacher"`
+	PairedName  string `json:"pairedName"` // teacher paired just now
 }
 
 // Network says how teachers are reached.
@@ -82,9 +79,6 @@ type PairMode struct {
 	Prepare func() error
 	// OnPaired runs after a teacher was stored or confirmed.
 	OnPaired func()
-	// Portable stores any teacher without an administrator.
-	Portable bool
-
 	store    Store
 	hostname string
 	net      Network
@@ -364,7 +358,7 @@ func (p *PairMode) State() PairState {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	now := time.Now()
-	s := PairState{Hostname: p.hostname, Problem: p.problem, NoIdentity: p.noID, CurrentName: p.current, PairedName: p.paired, ChangeNeedsAdmin: !p.Portable,
+	s := PairState{Hostname: p.hostname, Problem: p.problem, NoIdentity: p.noID, CurrentName: p.current, PairedName: p.paired,
 		Linking: p.revoke != nil, Failed: now.Sub(p.failedAt) < failedShown}
 	if p.address.IsValid() {
 		s.Address = p.address.String()

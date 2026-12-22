@@ -19,8 +19,6 @@ import (
 func applyUpdate(opts config.Options) error {
 	key, ok := release.Key()
 	switch {
-	case opts.Portable:
-		return errors.New("Taşınabilir sürüm uzaktan güncellenmez.")
 	case !elevated():
 		return errors.New("Bu adım yönetici izni gerektirir.")
 	case !ok:

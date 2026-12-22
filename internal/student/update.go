@@ -24,7 +24,6 @@ type UpdateInbox struct {
 	ResultFile string // setup writes how the last update ended here
 	Key        ed25519.PublicKey
 	Mode       string // release.ModeProduction or release.ModeDevelopment
-	Portable   bool   // a portable copy is never updated from afar
 	Apply      func() error
 }
 
@@ -48,12 +47,10 @@ const (
 	UpdateReceiving       = "receiving"
 	UpdateInstallingState = "installing"
 	UpdateFailedState     = "failed"
-	UpdatePortable        = "portable"
 )
 
 // Reasons shown to the teacher.
 const (
-	reasonPortable  = "Taşınabilir sürüm uzaktan güncellenmez."
 	reasonNoKey     = "Bu sürüm güncelleme dosyası almıyor."
 	reasonNoTask    = "Güncelleme görevi kurulu değil."
 	reasonNotNewer  = "Bu bilgisayardaki sürüm daha yeni ya da aynı."
@@ -109,8 +106,6 @@ type incomingUpdate struct {
 func (u *updater) greet(teacher string) {
 	u.state = UpdateState{Version: u.version, TeacherVersion: teacher, State: UpdateCurrent}
 	switch {
-	case u.inbox.Portable:
-		u.state.State = UpdatePortable
 	case release.Newer(teacher, u.version):
 		u.state.State = UpdateTeacherNewer
 	}
@@ -155,8 +150,6 @@ func (u *updater) offer(ctx context.Context, m protocol.UpdateOffer) error {
 
 func (u *updater) refusal(m protocol.UpdateOffer) string {
 	switch {
-	case u.inbox.Portable:
-		return reasonPortable
 	case len(u.inbox.Key) != ed25519.PublicKeySize:
 		return reasonNoKey
 	case u.inbox.Apply == nil || u.inbox.Dir == "":

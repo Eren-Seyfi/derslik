@@ -28,10 +28,6 @@ var Version = "0.11.4"
 // Empty checks nothing; set it with -ldflags "-X derslik/internal/config.UpdateRepo=…".
 var UpdateRepo = "Eren-Seyfi/derslik"
 
-// PortableRole is set at build time, with -ldflags "-X derslik/internal/config.PortableRole=student",
-// for a copy that runs without setup. Its role cannot be changed.
-var PortableRole string
-
 // BuildMode is "development" in a build for trying things out, set with
 // -ldflags "-X derslik/internal/config.BuildMode=development" from BUILD_MODE in
 // .env. It only adds a way to close the student program; paths and security
@@ -60,10 +56,6 @@ type Options struct {
 	Role    Role
 	DataDir string
 	Pair    bool // open the pairing window
-
-	// Portable runs without setup: data belongs to the Windows user, nothing
-	// needs an administrator, and nothing protects the files from that user.
-	Portable bool
 
 	// Background is how the scheduled task starts the student: without any
 	// window, and without disturbing a copy that already runs.
@@ -122,11 +114,6 @@ func Parse(args []string) (Options, error) {
 			return o, fmt.Errorf("bilinmeyen parametre: %s", arg)
 		}
 	}
-	if PortableRole != "" {
-		if err := o.portable(Role(PortableRole), installed); err != nil {
-			return o, err
-		}
-	}
 	if o.DataDir == "" {
 		dir, err := defaultDataDir()
 		if err != nil {
@@ -157,39 +144,6 @@ func checkRoleFlags(o Options) error {
 		return errors.New("eşleştirme yalnızca öğrenci bilgisayarında kullanılabilir")
 	}
 	return nil
-}
-
-// portable fills in a copy that runs without setup. It refuses to run beside
-// an installed copy: both would use the same ports and the same window.
-func (o *Options) portable(role Role, installed func() bool) error {
-	if o.Prepare || o.SavePairing != "" || o.ApplyUpdate {
-		return errors.New("bu parametre taşınabilir sürümde kullanılmaz")
-	}
-	if installed() {
-		return errors.New("Bu bilgisayarda Sınıf programı kurulu. Kurulu programı kullanın ya da taşınabilir sürümden önce onu kaldırın.")
-	}
-	o.Portable = true
-	if o.Role == "" { // a development build may still choose
-		o.Role = role
-	}
-	if o.DataDir == "" {
-		dir, err := portableDataDir()
-		if err != nil {
-			return fmt.Errorf("veri klasörü bulunamadı: %w", err)
-		}
-		o.DataDir = dir
-	}
-	return nil
-}
-
-// installed reports whether setup has run on this computer.
-func installed() bool {
-	dir, err := defaultDataDir()
-	if err != nil {
-		return false
-	}
-	_, err = os.Stat(filepath.Join(dir, "role.json"))
-	return err == nil
 }
 
 func readRole(path string) (Role, error) {
