@@ -1,6 +1,6 @@
 # Bilgi penceresi ve dağıtım dosyaları
 
-Tasarım: `2026-12-22-bilgi-ve-dagitim-design.md`. Plan: `../plans/2026-12-22-bilgi-ve-dagitim.md`. Sürüm numarası değişmedi (0.11.1).
+Tasarım: `2026-12-22-bilgi-ve-dagitim-design.md`. Plan: `../plans/2026-12-22-bilgi-ve-dagitim.md`. 0.11.2 olarak yayınlandı.
 
 ## Yapılan hali
 

@@ -4,7 +4,7 @@ Okul bilgisayar laboratuvarları için yerel ağda çalışan sınıf yönetimi.
 
 Windows 10 ve 11 (64 bit) için yazılmıştır. Go, [Wails v3](https://v3.wails.io) ve Svelte 5 kullanır.
 
-> **Durum:** 0.11.1, deneme aşamasında. Uzaktan kontrol, yayın, kurulum dosyası, kilit, dosya gönderme, beyaz tahta ve uzaktan güncelleme gerçek bir Windows laboratuvarında henüz denenmedi.
+> **Durum:** 0.11.2, deneme aşamasında. Uzaktan kontrol, yayın, kurulum dosyası, kilit, dosya gönderme, beyaz tahta ve uzaktan güncelleme gerçek bir Windows laboratuvarında henüz denenmedi.
 
 ## Özellikler
 
