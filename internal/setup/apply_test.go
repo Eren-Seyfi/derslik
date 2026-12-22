@@ -116,8 +116,13 @@ func TestStageRefuses(t *testing.T) {
 		s := newSigner(t)
 		staged, work := stageDirs(t)
 		make(s, staged)
-		if _, _, err := Stage(staged, work, s.pub, "0.9.4", release.ModeProduction); err == nil {
+		h, _, err := Stage(staged, work, s.pub, "0.9.4", release.ModeProduction)
+		if err == nil {
 			t.Errorf("%s: staged", name)
+		}
+		// Only a signed file tells its version.
+		if signed := name == "older" || name == "same" || name == "development"; signed != (h.Version != "") {
+			t.Errorf("%s: header %+v", name, h)
 		}
 		if _, err := os.Lstat(staged); !errors.Is(err, os.ErrNotExist) {
 			t.Errorf("%s: the staged file stayed", name)

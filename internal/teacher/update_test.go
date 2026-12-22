@@ -7,6 +7,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 
 	"derslik/internal/release"
@@ -107,5 +108,43 @@ func TestUpdateInstaller(t *testing.T) {
 	defer cleanup()
 	if b, _ := os.ReadFile(exe); string(b) != "kurulum 0.11.0" || filepath.Base(exe) != "SinifKurulum.exe" {
 		t.Fatalf("%s: %q", exe, b)
+	}
+}
+
+// Every user may write the teacher folder. Only the program's own files go,
+// and never through a link that leads elsewhere.
+func TestChooseUpdateRemovesOnlyItsOwn(t *testing.T) {
+	k := newUpdateKit(t)
+	const own = "0.10.0"
+	dir := filepath.Join(t.TempDir(), "guncelleme")
+	os.MkdirAll(filepath.Join(dir, "klasor"), 0o755)
+	os.WriteFile(filepath.Join(dir, "notlar.txt"), []byte("x"), 0o644)
+	if _, err := chooseUpdate(dir, k.file(own, release.ModeProduction), k.pub, release.ModeProduction, own); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"klasor", "notlar.txt", "Sinif-" + own + release.Extension} {
+		if _, err := os.Lstat(filepath.Join(dir, name)); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+
+	if runtime.GOOS == "windows" {
+		return // links need a privilege there
+	}
+	elsewhere := t.TempDir()
+	victim := filepath.Join(elsewhere, "Sinif-0.9.0"+release.Extension)
+	os.WriteFile(victim, []byte("x"), 0o644)
+	linked := filepath.Join(t.TempDir(), "guncelleme")
+	if err := os.Symlink(elsewhere, linked); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := chooseUpdate(linked, k.file(own, release.ModeProduction), k.pub, release.ModeProduction, own); err == nil {
+		t.Fatal("wrote through a link")
+	}
+	if loadUpdate(linked, k.pub, release.ModeProduction, own) != nil {
+		t.Fatal("read through a link")
+	}
+	if _, err := os.Stat(victim); err != nil {
+		t.Fatal("removed through a link")
 	}
 }

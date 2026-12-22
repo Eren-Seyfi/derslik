@@ -129,8 +129,11 @@ type Server struct {
 	updateID      uint32
 	updates       map[identity.Fingerprint]*updateDelivery // see update_send.go
 	failedUpdate  map[identity.Fingerprint]string          // version a student failed to install
-	versions      map[identity.Fingerprint]string          // from the last hello
-	updateOnly    map[identity.Fingerprint]int             // connections of another protocol being updated
+	// The last failure each student reported, and the ones a retry set
+	// aside: the same report coming again does not stop the retry.
+	reported, setAside map[identity.Fingerprint]time.Time
+	versions           map[identity.Fingerprint]string // from the last hello
+	updateOnly         map[identity.Fingerprint]int    // connections of another protocol being updated
 }
 
 // session is one connected student. Fields below mu belong to Server.mu.
@@ -178,6 +181,7 @@ func Start(cfg ServerConfig, id *identity.Identity, store *Store) (*Server, erro
 	s := &Server{cfg: cfg, id: id, store: store, audit: a,
 		sessions: map[identity.Fingerprint]*session{}, outdated: map[identity.Fingerprint]bool{},
 		updates: map[identity.Fingerprint]*updateDelivery{}, failedUpdate: map[identity.Fingerprint]string{},
+		reported: map[identity.Fingerprint]time.Time{}, setAside: map[identity.Fingerprint]time.Time{},
 		versions: map[identity.Fingerprint]string{}, updateOnly: map[identity.Fingerprint]int{}}
 	s.update = loadUpdate(s.updateDir(), cfg.ReleaseKey, s.buildMode(), s.ownVersion())
 	tlsCfg, err := identity.Server(id, store.Has)

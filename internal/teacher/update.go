@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
+	"math/rand/v2"
 	"os"
 	"path/filepath"
 	"strings"
@@ -67,13 +69,17 @@ func chooseUpdate(dir, src string, key ed25519.PublicKey, mode, own string) (*up
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return nil, err
 	}
-	name := "Sinif-" + h.Version + release.Extension
-	dst := filepath.Join(dir, name)
-	tmp, err := os.CreateTemp(dir, ".yeni-*")
+	root, err := openUpdateDir(dir)
 	if err != nil {
 		return nil, err
 	}
-	defer os.Remove(tmp.Name())
+	defer root.Close()
+	name := updateName(h.Version)
+	tmp, tmpName, err := tempIn(root)
+	if err != nil {
+		return nil, err
+	}
+	defer root.Remove(tmpName)
 	in, err := os.Open(src)
 	if err != nil {
 		tmp.Close()
@@ -85,34 +91,85 @@ func chooseUpdate(dir, src string, key ed25519.PublicKey, mode, own string) (*up
 		return nil, err
 	}
 	// What was checked may have changed since; check the copy again.
-	if h, err = checkUpdate(tmp.Name(), key, mode, own); err != nil {
+	if h, err = checkUpdate(filepath.Join(dir, tmpName), key, mode, own); err != nil {
 		return nil, err
 	}
-	if err := os.Rename(tmp.Name(), dst); err != nil {
+	if err := root.Rename(tmpName, name); err != nil {
 		return nil, err
 	}
-	entries, _ := os.ReadDir(dir)
-	for _, e := range entries {
-		if e.Name() != name {
-			os.RemoveAll(filepath.Join(dir, e.Name()))
+	removeOurs(root, name)
+	return &updateFile{filepath.Join(dir, name), h}, nil
+}
+
+func updateName(version string) string { return "Sinif-" + version + release.Extension }
+
+// openUpdateDir opens dir, which lies in the folder every user may write. A
+// link there could lead the teacher's own rights anywhere, so it is refused,
+// and the root keeps later steps inside.
+func openUpdateDir(dir string) (*os.Root, error) {
+	fi, err := os.Lstat(dir)
+	if err != nil {
+		return nil, err
+	}
+	if fi.Mode().Type() != fs.ModeDir {
+		return nil, errors.New("Güncelleme klasörü bir bağlantı. Klasörü silip yeniden deneyin.")
+	}
+	return os.OpenRoot(dir)
+}
+
+// tempIn makes a new file in root for the copy of a chosen update.
+func tempIn(root *os.Root) (*os.File, string, error) {
+	for {
+		name := fmt.Sprintf(".yeni-%d", rand.Uint64())
+		f, err := root.OpenFile(name, os.O_RDWR|os.O_CREATE|os.O_EXCL, 0o644)
+		if !errors.Is(err, fs.ErrExist) {
+			return f, name, err
 		}
 	}
-	return &updateFile{dst, h}, nil
+}
+
+// removeOurs removes this program's other files from root: plain files only,
+// by their names, never folders.
+func removeOurs(root *os.Root, keep string) {
+	d, err := root.Open(".")
+	if err != nil {
+		return
+	}
+	entries, _ := d.ReadDir(-1)
+	d.Close()
+	for _, e := range entries {
+		n := e.Name()
+		ours := strings.HasPrefix(n, ".yeni-") || strings.HasPrefix(n, "Sinif-") && strings.HasSuffix(n, release.Extension)
+		if ours && n != keep && e.Type().IsRegular() {
+			root.Remove(n)
+		}
+	}
 }
 
 // loadUpdate finds the file kept by chooseUpdate. One that is no longer fit is
 // removed.
 func loadUpdate(dir string, key ed25519.PublicKey, mode, own string) *updateFile {
-	entries, _ := os.ReadDir(dir)
+	root, err := openUpdateDir(dir)
+	if err != nil {
+		return nil
+	}
+	defer root.Close()
+	d, err := root.Open(".")
+	if err != nil {
+		return nil
+	}
+	entries, _ := d.ReadDir(-1)
+	d.Close()
 	for _, e := range entries {
-		path := filepath.Join(dir, e.Name())
-		if !strings.HasSuffix(e.Name(), release.Extension) {
+		n := e.Name()
+		if !strings.HasPrefix(n, "Sinif-") || !strings.HasSuffix(n, release.Extension) || !e.Type().IsRegular() {
 			continue
 		}
+		path := filepath.Join(dir, n)
 		h, err := checkUpdate(path, key, mode, own)
 		if err != nil {
 			if !errors.Is(err, errNoKey) {
-				os.Remove(path)
+				root.Remove(n)
 			}
 			continue
 		}

@@ -280,13 +280,15 @@ func TestNoAutoRetryAfterFailure(t *testing.T) {
 		t.Fatal("offered again by itself")
 	}
 	// A failure reported after a restart counts the same.
-	if _, _, err := l.oldClient(p, &protocol.UpdateOutcome{Version: config.Version, Error: "olmadı", At: time.Now()}).take(); err == nil {
+	failed := &protocol.UpdateOutcome{Version: config.Version, Error: "olmadı", At: time.Now()}
+	if _, _, err := l.oldClient(p, failed).take(); err == nil {
 		t.Fatal("offered again after a reported failure")
 	}
 	if _, err := l.svc.UpdateStudents(); err != nil {
 		t.Fatal(err)
 	}
-	if _, data, err := l.oldClient(p, nil).take(); err != nil || len(data) == 0 {
+	// The failure from before the button does not count any more.
+	if _, data, err := l.oldClient(p, failed).take(); err != nil || len(data) == 0 {
 		t.Fatalf("button did not try again: %v", err)
 	}
 }

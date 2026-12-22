@@ -40,7 +40,11 @@ func ApplyUpdate(key ed25519.PublicKey, mode string) error {
 	}
 	h, exe, err := Stage(staged, work, key, config.Version, mode)
 	if err != nil {
-		WriteResult(result, h.Version, err)
+		// Only a signed file's version is worth telling the teacher; nothing of
+		// an unsigned one is believed.
+		if h.Version != "" {
+			WriteResult(result, h.Version, err)
+		}
 		return err
 	}
 	// Away from the task's job, so that setup outlives this program.

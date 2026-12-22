@@ -62,7 +62,8 @@ func (s *Server) noteHello(fp identity.Fingerprint, h protocol.Hello) {
 		delete(s.failedUpdate, fp)
 		return
 	}
-	if o := h.LastUpdate; o != nil && o.Error != "" && o.Version == own {
+	if o := h.LastUpdate; o != nil && o.Error != "" && o.Version == own && !o.At.Equal(s.setAside[fp]) {
+		s.reported[fp] = o.At
 		s.failedUpdate[fp] = own
 		if d := s.updates[fp]; d == nil || d.state != UpdateSending {
 			s.updates[fp] = &updateDelivery{version: own, state: UpdateFailed, reason: o.Error}
@@ -197,8 +198,9 @@ func (s *Server) onUpdateResult(fp identity.Fingerprint, m protocol.UpdateResult
 // onUpdateRequest offers the update again to a student who asks.
 func (s *Server) onUpdateRequest(ctx context.Context, c *transport.Conn, fp identity.Fingerprint) {
 	s.mu.Lock()
-	if s.failedUpdate[fp] != "" {
-		delete(s.failedUpdate, fp)
+	delete(s.failedUpdate, fp)
+	if at, ok := s.reported[fp]; ok {
+		s.setAside[fp] = at
 	}
 	d := s.startUpdate(fp, s.versions[fp])
 	s.mu.Unlock()
@@ -225,6 +227,9 @@ func (s *Server) UpdateStudents() (int, error) {
 		return 0, errNoUpdate
 	}
 	clear(s.failedUpdate)
+	for fp, at := range s.reported {
+		s.setAside[fp] = at
+	}
 	type start struct {
 		sess *session
 		d    *updateDelivery
