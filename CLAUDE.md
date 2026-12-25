@@ -94,7 +94,7 @@ Windows derlemelerinin kipi `.env`'deki `BUILD_MODE`'dur (`production` varsayıl
 - Gelen dosyalar Windows Defender dışında denetlenmez ve "internetten geldi" işareti taşımaz; öğrenci gelen bir programı açarsa SmartScreen uyarmaz. Öğrenci gönderimi reddedemez.
 - Kilit Ctrl+Alt+Del'i ve yönetici yetkili pencerelere giden girdiyi tutamaz, yalnızca birincil ekranı kaplar. Hassas dokunmatik yüzeyin kaydırması kancaya uğramaz; onu kilit sürerken birincil ekranı kaplayan, alfası 1 olan örtü penceresi (`input/cover_windows.go`) tutar. Öğretmen kontrol ederken örtü gizlenir, o sırada öğrencinin kaydırması geçebilir. Öğrenci programı Görev Yöneticisi'nden kapatırsa kilit de biter.
 - Windows 10'un 2004 öncesi sürümlerinde öğretmen penceresi yayında siyah alan olarak görünür.
-- Beyaz tahtanın sayfaları kaydedilmez; öğretmen programı kapanınca gider.
+- Beyaz tahtanın kaydedilmeyen sayfaları öğretmen programı kapanınca gider. Tahta dosyası (`.siniftahta`, `teacher/boardfile.go`) düz JSON'dur, şifreli değildir; açılırken her öğe `readBoardFile` ile denetlenir, resimler yalnızca `data:image/…` olabilir.
 - Yayın öğrencinin klavyesini kilitlemez; öğrenci Alt+Tab ile başka programa geçebilir ama görüntü üstte kalır.
 - GitHub, okulun IP adresini ve öğretmen programının sürümünü görür. Windows'un vekil sunucu ayarı okunmaz, yalnızca `HTTPS_PROXY`. Öğretmen bilgisayarında iki oturum açıksa güncellemeden sonra program ikisinde de açılabilir. 0.10 GitHub'a bakmaz; 0.11'e bir kez dosyayla geçilir.
 - Yayın anahtarı kaybolursa uzaktan güncelleme biter; yeni anahtarlı sürüm her bilgisayara elle kurulur. Anahtarı ele geçiren, bütün öğrenci bilgisayarlarında yönetici olarak program çalıştırabilir.

@@ -5,7 +5,7 @@
 export const boardWidth = 1920;
 export const boardHeight = 1080;
 
-export type Tool = "pen" | "marker" | "eraser" | "move";
+export type Tool = "pen" | "marker" | "eraser" | "text" | "move";
 
 export interface Stroke {
   kind: "stroke";
@@ -24,7 +24,18 @@ export interface Picture {
   h: number;
 }
 
-export type Item = Stroke | Picture;
+export interface Text {
+  kind: "text";
+  x: number; // top left
+  y: number;
+  w: number; // measured when written
+  h: number;
+  text: string;
+  color: string;
+  size: number; // font size on the board
+}
+
+export type Item = Stroke | Picture | Text;
 
 export interface Page {
   items: readonly Item[];
@@ -103,14 +114,35 @@ export class Board {
     this.index++;
   }
 
-  /** Removes the open page; the last one left is only emptied. */
-  removePage(): void {
+  /** Removes the open page and returns it to restore; the last one left is only emptied, which undo takes back. */
+  removePage(): { page: Page; at: number } | undefined {
     if (this.pages.length === 1) {
       this.clear();
-      return;
+      return undefined;
     }
-    this.pages.splice(this.index, 1);
-    this.index = Math.min(this.index, this.pages.length - 1);
+    const at = this.index;
+    const [page] = this.pages.splice(at, 1);
+    this.index = Math.min(at, this.pages.length - 1);
+    return { page: page!, at };
+  }
+
+  /** Puts a removed page back where it was, and opens it. */
+  restorePage(r: { page: Page; at: number }): void {
+    const at = Math.min(r.at, this.pages.length);
+    this.pages.splice(at, 0, r.page);
+    this.index = at;
+  }
+
+  /** Opens saved pages: in place of an empty board, else after the last page. */
+  open(pages: Page[]): void {
+    const empty = this.pages.every((p) => p.items.length === 0 && p.past.length === 0);
+    if (empty) {
+      this.pages = pages;
+      this.index = 0;
+    } else {
+      this.index = this.pages.length;
+      this.pages.push(...pages);
+    }
   }
 
   go(step: number): void {
@@ -121,13 +153,13 @@ export class Board {
   itemAt(x: number, y: number): Item | undefined {
     for (let i = this.page.items.length - 1; i >= 0; i--) {
       const it = this.page.items[i]!;
-      if (it.kind === "picture" ? inside(it, x, y) : !isEraser(it) && near(it, x, y)) return it;
+      if (it.kind === "stroke" ? !isEraser(it) && near(it, x, y) : inside(it, x, y)) return it;
     }
     return undefined;
   }
 }
 
-function inside(p: Picture, x: number, y: number): boolean {
+function inside(p: Picture | Text, x: number, y: number): boolean {
   return x >= p.x && x <= p.x + p.w && y >= p.y && y <= p.y + p.h;
 }
 
@@ -161,8 +193,83 @@ function isEraser(s: Stroke): boolean {
 
 /** The item shifted by dx, dy, as a new item. */
 export function moved(it: Item, dx: number, dy: number): Item {
-  if (it.kind === "picture") return { ...it, x: it.x + dx, y: it.y + dy };
-  return { ...it, points: it.points.map((v, i) => v + (i % 2 === 0 ? dx : dy)) };
+  if (it.kind === "stroke") return { ...it, points: it.points.map((v, i) => v + (i % 2 === 0 ? dx : dy)) };
+  return { ...it, x: it.x + dx, y: it.y + dy };
+}
+
+/** Lines of text sit this far apart, in font sizes. */
+export const lineHeight = 1.25;
+
+export function textFont(size: number): string {
+  return `600 ${size}px "Segoe UI", system-ui, sans-serif`;
+}
+
+/** The box text takes, given how wide a line is drawn. */
+export function layoutText(text: string, size: number, measure: (line: string) => number): { w: number; h: number } {
+  const lines = text.split("\n");
+  return { w: Math.ceil(Math.max(...lines.map(measure))), h: Math.ceil(lines.length * size * lineHeight) };
+}
+
+// A saved board: every page's items, without history.
+const fileFormat = "sinif-tahta";
+const fileVersion = 1;
+export const boardFileExtension = ".siniftahta";
+const maxPages = 500;
+const maxItems = 20000;
+const maxPoints = 200000;
+const maxText = 5000;
+
+export function writeBoardFile(b: Board): string {
+  return JSON.stringify({ format: fileFormat, version: fileVersion, pages: b.pages.map((p) => ({ items: p.items })) });
+}
+
+/** Reads a saved board; anything that is not exactly one throws. */
+export function readBoardFile(text: string): Page[] {
+  let data: unknown;
+  try {
+    data = JSON.parse(text);
+  } catch {
+    throw new Error("Bu bir tahta dosyası değil.");
+  }
+  const d = data as { format?: unknown; version?: unknown; pages?: unknown };
+  if (d?.format !== fileFormat || d.version !== fileVersion) throw new Error("Bu bir tahta dosyası değil.");
+  if (!Array.isArray(d.pages) || d.pages.length === 0 || d.pages.length > maxPages) throw new Error("Tahta dosyası bozuk.");
+  return d.pages.map((p: unknown) => {
+    const items = (p as { items?: unknown })?.items;
+    if (!Array.isArray(items) || items.length > maxItems) throw new Error("Tahta dosyası bozuk.");
+    return { items: items.map(readItem), past: [], future: [] };
+  });
+}
+
+const colorPattern = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i;
+// Only pictures the board itself makes: the file cannot point anywhere.
+const picturePattern = /^data:image\/(png|jpeg|gif|webp|bmp);base64,[A-Za-z0-9+/]*={0,2}$/;
+
+function num(v: unknown, lo = -1e5, hi = 1e5): number {
+  if (typeof v !== "number" || !Number.isFinite(v) || v < lo || v > hi) throw new Error("Tahta dosyası bozuk.");
+  return v;
+}
+
+function readItem(v: unknown): Item {
+  const it = v as Record<string, unknown>;
+  const color = () => {
+    if (typeof it.color !== "string" || !colorPattern.test(it.color)) throw new Error("Tahta dosyası bozuk.");
+    return it.color;
+  };
+  switch (it?.kind) {
+    case "stroke": {
+      const p = it.points;
+      if (!Array.isArray(p) || p.length < 2 || p.length % 2 !== 0 || p.length > maxPoints) throw new Error("Tahta dosyası bozuk.");
+      return { kind: "stroke", color: color(), width: num(it.width, 0.1, 500), alpha: num(it.alpha, 0, 1), points: p.map((x) => num(x)) };
+    }
+    case "picture":
+      if (typeof it.src !== "string" || !picturePattern.test(it.src)) throw new Error("Tahta dosyası bozuk.");
+      return { kind: "picture", src: it.src, x: num(it.x), y: num(it.y), w: num(it.w, 1), h: num(it.h, 1) };
+    case "text":
+      if (typeof it.text !== "string" || it.text.length > maxText) throw new Error("Tahta dosyası bozuk.");
+      return { kind: "text", text: it.text, color: color(), size: num(it.size, 4, 400), x: num(it.x), y: num(it.y), w: num(it.w, 0), h: num(it.h, 0) };
+  }
+  throw new Error("Tahta dosyası bozuk.");
 }
 
 /** What each tool draws with. */
@@ -210,6 +317,14 @@ export function render(
 }
 
 function draw(ctx: CanvasRenderingContext2D, it: Item, images: Map<string, HTMLImageElement>): void {
+  if (it.kind === "text") {
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = it.color;
+    ctx.font = textFont(it.size);
+    ctx.textBaseline = "top";
+    it.text.split("\n").forEach((line, i) => ctx.fillText(line, it.x, it.y + i * it.size * lineHeight));
+    return;
+  }
   if (it.kind === "picture") {
     const img = images.get(it.src);
     if (img?.complete) {

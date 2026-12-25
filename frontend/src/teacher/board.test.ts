@@ -1,7 +1,9 @@
 // Runs with Node itself: npm test
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { Board, boardHeight, boardWidth, moved, pen, placePicture, toBoard, type Item } from "./board.ts";
+import {
+  Board, boardHeight, boardWidth, layoutText, moved, pen, placePicture, readBoardFile, toBoard, writeBoardFile, type Item,
+} from "./board.ts";
 
 const line = (n: number): Item => ({ kind: "stroke", color: "#000", width: 3, alpha: 1, points: [n, n, n + 1, n + 1] });
 
@@ -103,4 +105,77 @@ test("a moved stroke shifts every point, as one step undo takes back", () => {
   assert.equal(b.itemAt(2, 3), s);
   const pic: Item = { kind: "picture", src: "data:,", x: 10, y: 10, w: 5, h: 5 };
   assert.deepEqual(moved(pic, 5, 5), { ...pic, x: 15, y: 15 });
+});
+
+test("text is laid out line by line and picked up by its box", () => {
+  const measure = (s: string) => s.length * 10;
+  assert.deepEqual(layoutText("ab\nabcd", 40, measure), { w: 40, h: 100 });
+  assert.deepEqual(layoutText("", 40, measure), { w: 0, h: 50 });
+  const b = new Board();
+  const t: Item = { kind: "text", x: 100, y: 100, w: 40, h: 100, text: "ab\nabcd", color: "#000000", size: 40 };
+  b.add(t);
+  assert.equal(b.itemAt(120, 150), t);
+  assert.equal(b.itemAt(160, 150), undefined);
+  assert.deepEqual(moved(t, 5, 5), { ...t, x: 105, y: 105 });
+});
+
+test("a board file brings back every page as it was, without history", () => {
+  const b = new Board();
+  b.add(line(1));
+  b.addPage();
+  b.add({ kind: "picture", src: "data:image/png;base64,AAAA", x: 1, y: 2, w: 3, h: 4 });
+  b.add({ kind: "text", x: 1, y: 1, w: 10, h: 10, text: "Merhaba", color: "#1f5fbf", size: 40 });
+  const pages = readBoardFile(writeBoardFile(b));
+  assert.equal(pages.length, 2);
+  assert.deepEqual(pages[0]!.items, b.pages[0]!.items);
+  assert.deepEqual(pages[1]!.items, b.pages[1]!.items);
+  assert.equal(pages[1]!.past.length, 0);
+});
+
+test("a board file that is not one of ours is refused", () => {
+  const ok = (items: unknown[]) => JSON.stringify({ format: "sinif-tahta", version: 1, pages: [{ items }] });
+  for (const bad of [
+    "not json",
+    JSON.stringify({ format: "other", version: 1, pages: [] }),
+    JSON.stringify({ format: "sinif-tahta", version: 1, pages: [] }),
+    ok([{ kind: "script" }]),
+    ok([{ kind: "stroke", color: "red", width: 3, alpha: 1, points: [1, 2] }]),
+    ok([{ kind: "stroke", color: "#000000", width: 3, alpha: 1, points: [1, 2, 3] }]),
+    ok([{ kind: "stroke", color: "#000000", width: 3, alpha: 1, points: [1, "2"] }]),
+    ok([{ kind: "picture", src: "https://example.com/a.png", x: 0, y: 0, w: 1, h: 1 }]),
+    ok([{ kind: "picture", src: "data:text/html;base64,AAAA", x: 0, y: 0, w: 1, h: 1 }]),
+    ok([{ kind: "text", x: 0, y: 0, w: 1, h: 1, text: 5, color: "#000000", size: 40 }]),
+  ]) {
+    assert.throws(() => readBoardFile(bad), bad);
+  }
+});
+
+test("an opened board replaces an empty one, and is added after one with drawing", () => {
+  const b = new Board();
+  const file = new Board();
+  file.add(line(7));
+  file.addPage();
+  b.open(readBoardFile(writeBoardFile(file)));
+  assert.equal(b.pages.length, 2);
+  assert.equal(b.index, 0);
+  assert.deepEqual(b.page.items, [line(7)]);
+  b.open(readBoardFile(writeBoardFile(file)));
+  assert.equal(b.pages.length, 4); // nothing drawn is lost
+  assert.equal(b.index, 2);
+});
+
+test("a removed page comes back where it was", () => {
+  const b = new Board();
+  b.add(line(1));
+  b.addPage();
+  b.add(line(2));
+  b.addPage();
+  b.go(-1);
+  const removed = b.removePage();
+  assert.equal(b.pages.length, 2);
+  assert.ok(removed);
+  b.restorePage(removed);
+  assert.equal(b.pages.length, 3);
+  assert.equal(b.index, 1);
+  assert.deepEqual(b.page.items, [line(2)]);
 });

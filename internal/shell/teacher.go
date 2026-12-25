@@ -43,6 +43,25 @@ func pickBackup(app *application.App, window application.Window, save bool, name
 	return path, err
 }
 
+// pickBoard asks where to save the whiteboard, or which saved one to open.
+func pickBoard(app *application.App, window application.Window, save bool, kind teacher.BoardFile, name string) (string, error) {
+	filter, pattern := "Sınıf tahtası", "*.siniftahta"
+	if kind == teacher.BoardFilePicture {
+		filter, pattern = "PNG resmi", "*.png"
+	}
+	var path string
+	var err error
+	if save {
+		path, err = app.Dialog.SaveFile().SetFilename(name).AddFilter(filter, pattern).AttachToWindow(window).PromptForSingleSelection()
+	} else {
+		path, err = app.Dialog.OpenFile().SetTitle("Tahta dosyasını seçin").AddFilter(filter, pattern).AttachToWindow(window).PromptForSingleSelection()
+	}
+	if err != nil && strings.Contains(err.Error(), "cancelled") {
+		return "", nil
+	}
+	return path, err
+}
+
 // pickSend asks for files to send, or for one folder: the Windows dialog
 // cannot offer both at once.
 func pickSend(app *application.App, window application.Window, folder bool) ([]string, error) {
@@ -95,6 +114,9 @@ func runTeacher(assets fs.FS, icon []byte, opts config.Options) error {
 		Covered:     func() bool { return !window.IsVisible() || hiddenFromCapture(window.NativeWindow()) },
 		PickFile:    func(save bool, name string) (string, error) { return pickBackup(app, window, save, name) },
 		PickSend:    func(folder bool) ([]string, error) { return pickSend(app, window, folder) },
+		PickBoard: func(save bool, kind teacher.BoardFile, name string) (string, error) {
+			return pickBoard(app, window, save, kind, name)
+		},
 		// Updates: a file signed with the release key, given to students of
 		// an older version and run here with administrator rights.
 		ReleaseKey:   key,

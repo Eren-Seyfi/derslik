@@ -1,10 +1,10 @@
 <script lang="ts">
-  import { onMount } from "svelte";
+  import { onMount, tick } from "svelte";
   import { Service } from "../../bindings/derslik/internal/teacher";
   import { messageOf } from "../shared/errors";
   import {
-    board, boardHeight, boardWidth, moved, pen, placePicture, render, toBoard,
-    type Item, type Picture, type Stroke, type Tool,
+    board, boardHeight, boardWidth, layoutText, lineHeight, moved, pen, placePicture, readBoardFile, render, textFont,
+    toBoard, writeBoardFile, type Item, type Picture, type Stroke, type Text, type Tool,
   } from "./board";
 
   let { sharing, online, onclose }: { sharing: boolean; online: number; onclose: () => void } = $props();
@@ -26,6 +26,7 @@
     { value: "pen", name: "Kalem", icon: "M4 20l1-4L16 5l3 3L8 19l-4 1ZM14 7l3 3" },
     { value: "marker", name: "Fosforlu kalem", icon: "M6 20h6M9 16l-3-3 8-8 3 3-8 8Zm-3-3-1 4 3-1" },
     { value: "eraser", name: "Silgi", icon: "M8 19h11M5 15l8-8 5 5-7 7H9Z" },
+    { value: "text", name: "Yazı", icon: "M5 6V4h14v2M12 4v16M9 20h6" },
     { value: "move", name: "Taşı", icon: "M12 3v18M3 12h18M12 3l-2.5 2.5M12 3l2.5 2.5M12 21l-2.5-2.5M12 21l2.5-2.5M3 12l2.5-2.5M3 12l2.5 2.5M21 12l-2.5-2.5M21 12l-2.5 2.5" },
   ];
 
@@ -35,6 +36,18 @@
   let version = $state(0); // bumped after every change to the board
   let selected = $state.raw<Picture>();
   let error = $state("");
+
+  // Font sizes on the board for the three widths.
+  const textSizes: Record<number, number> = { 3: 32, 6: 48, 12: 72 };
+  // The text being written: where, what, and the item it replaces.
+  let editing = $state<{ x: number; y: number; size: number; color: string; text: string; old?: Text }>();
+  let editor = $state<HTMLTextAreaElement>();
+
+  // The teacher's own view; students always get the whole board.
+  const minZoom = 0.5;
+  const maxZoom = 4;
+  let zoom = $state(1);
+  let stage: HTMLDivElement;
 
   let canvas: HTMLCanvasElement;
   let ctx: CanvasRenderingContext2D;
@@ -63,21 +76,34 @@
   // An undo can take the selected picture away.
   const box = $derived(selected && (dragging || view.items.includes(selected)) ? selected : undefined);
 
-  // Clearing asks nothing; for a few seconds it offers to take it back. Any
-  // other change ends the offer, so its undo only ever brings the page back.
-  let cleared = $state(false);
-  let clearedTimer: ReturnType<typeof setTimeout> | undefined;
+  // A short message under the board. Clearing asks nothing; for a few
+  // seconds its message offers to take it back. Any other change ends the
+  // message, so that undo only ever brings the page back.
+  let toast = $state<{ text: string; undo?: () => void }>();
+  let toastTimer: ReturnType<typeof setTimeout> | undefined;
 
   function changed() {
     version++;
-    cleared = false;
+    toast = undefined;
+  }
+
+  function say(text: string, undo?: () => void) {
+    toast = { text, undo };
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => (toast = undefined), 6000);
   }
 
   function clearPage() {
     act(() => board.clear());
-    cleared = true;
-    clearTimeout(clearedTimer);
-    clearedTimer = setTimeout(() => (cleared = false), 6000);
+    say("Sayfa temizlendi", () => board.undo());
+  }
+
+  function removePage() {
+    const hadItems = board.page.items.length > 0;
+    const removed = board.removePage();
+    changed();
+    if (removed) say("Sayfa silindi", () => board.restorePage(removed));
+    else if (hadItems) say("Sayfa temizlendi", () => board.undo());
   }
 
   function items(): readonly Item[] {
@@ -144,7 +170,7 @@
     redraw();
     return () => {
       cancelAnimationFrame(frame);
-      clearTimeout(clearedTimer);
+      clearTimeout(toastTimer);
     };
   });
 
@@ -162,6 +188,11 @@
   function down(e: PointerEvent) {
     if (e.button !== 0) return;
     const p = point(e);
+    if (tool === "text") {
+      e.preventDefault(); // the editor keeps the focus
+      write(p.x, p.y);
+      return;
+    }
     canvas.setPointerCapture(e.pointerId);
     if (tool === "move") {
       const it = board.itemAt(p.x, p.y);
@@ -235,6 +266,108 @@
     }
   }
 
+  // Opens the editor: on the text under the point, or for new text there.
+  async function write(x: number, y: number) {
+    finishText();
+    const it = board.itemAt(x, y);
+    if (it?.kind === "text") {
+      editing = { x: it.x, y: it.y, size: it.size, color: it.color, text: it.text, old: it };
+    } else {
+      const size = textSizes[width] ?? 48;
+      editing = { x, y: y - (size * lineHeight) / 2, size, color, text: "" };
+    }
+    selected = undefined;
+    await tick();
+    editor?.focus();
+  }
+
+  // Puts the written text on the board; empty text removes what it replaced.
+  function finishText() {
+    const e = editing;
+    if (!e) return;
+    editing = undefined;
+    const text = e.text.replace(/\s+$/, "");
+    if (!text) {
+      if (e.old) act(() => board.remove(e.old!));
+      return;
+    }
+    ctx.font = textFont(e.size);
+    const item: Text = { kind: "text", x: e.x, y: e.y, text, color: e.color, size: e.size, ...layoutText(text, e.size, (l) => ctx.measureText(l).width) };
+    if (e.old) {
+      if (e.old.text !== text) act(() => board.replace(e.old!, item));
+    } else act(() => board.add(item));
+  }
+
+  function editorKey(e: KeyboardEvent) {
+    if (e.key === "Enter" && !e.shiftKey) {
+      e.preventDefault();
+      finishText();
+    } else if (e.key === "Escape") {
+      e.preventDefault();
+      editing = undefined;
+    }
+  }
+
+  // Zooms around a point of the window, by default the middle of the board.
+  async function setZoom(next: number, cx?: number, cy?: number) {
+    next = Math.min(maxZoom, Math.max(minZoom, next));
+    if (next === zoom) return;
+    finishText();
+    const before = canvas.getBoundingClientRect();
+    cx ??= before.left + before.width / 2;
+    cy ??= before.top + before.height / 2;
+    const fx = (cx - before.left) / before.width;
+    const fy = (cy - before.top) / before.height;
+    zoom = next;
+    await tick();
+    const after = canvas.getBoundingClientRect();
+    stage.scrollLeft += after.left + fx * after.width - cx;
+    stage.scrollTop += after.top + fy * after.height - cy;
+  }
+
+  // Ctrl and the wheel, or two fingers spread on a touchpad, zoom.
+  function wheelZoom(node: HTMLElement) {
+    const onWheel = (e: WheelEvent) => {
+      if (!e.ctrlKey) return;
+      e.preventDefault();
+      setZoom(zoom * Math.exp(-e.deltaY / 500), e.clientX, e.clientY);
+    };
+    node.addEventListener("wheel", onWheel, { passive: false });
+    return () => node.removeEventListener("wheel", onWheel);
+  }
+
+  async function saveBoard() {
+    finishText();
+    try {
+      if (await Service.SaveBoard(writeBoardFile(board))) say("Tahta kaydedildi");
+    } catch (e) {
+      error = messageOf(e);
+    }
+  }
+
+  async function savePicture() {
+    finishText();
+    try {
+      if (await Service.SaveBoardPicture(await picture())) say("Sayfa resim olarak kaydedildi");
+    } catch (e) {
+      error = messageOf(e);
+    }
+  }
+
+  async function openBoard() {
+    finishText();
+    try {
+      const text = await Service.OpenBoard();
+      if (!text) return;
+      board.open(readBoardFile(text));
+      selected = undefined;
+      changed();
+      error = "";
+    } catch (e) {
+      error = messageOf(e);
+    }
+  }
+
   function act(f: () => void) {
     f();
     changed();
@@ -281,10 +414,15 @@
   }
 
   function keys(e: KeyboardEvent) {
-    if (e.target instanceof HTMLInputElement) return;
+    if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
     const ctrl = e.ctrlKey || e.metaKey;
     const key = e.key.toLowerCase();
-    if (ctrl && key === "z" && !e.shiftKey) act(() => board.undo());
+    if (ctrl && (key === "+" || key === "=")) setZoom(zoom * 1.25);
+    else if (ctrl && key === "-") setZoom(zoom / 1.25);
+    else if (ctrl && key === "0") setZoom(1);
+    else if (ctrl && key === "s") saveBoard();
+    else if (ctrl && key === "o") openBoard();
+    else if (ctrl && key === "z" && !e.shiftKey) act(() => board.undo());
     else if (ctrl && (key === "y" || (key === "z" && e.shiftKey))) act(() => board.redo());
     else if ((e.key === "Delete" || e.key === "Backspace") && box) act(() => board.remove(box));
     else if (e.key === "PageDown") act(() => board.go(1));
@@ -356,8 +494,8 @@
     </button>
   </div>
 
-  <div class="stage">
-    <div class={["paper", tool, { sharing }]}>
+  <div class="stage" bind:this={stage} {@attach wheelZoom}>
+    <div class={["paper", tool, { sharing }]} style:--zoom={zoom}>
       <canvas bind:this={canvas} width={boardWidth} height={boardHeight} aria-label="Beyaz tahta, sayfa {view.page}"
         onpointerdown={down} onpointermove={move} onpointerup={up} onpointercancel={up}></canvas>
       {#if box && tool === "move"}
@@ -368,15 +506,22 @@
             onpointerdown={startResize} onkeydown={resizeKey}></button>
         </div>
       {/if}
-      {#if sharing}<p class="on-air">Öğrenciler bu sayfayı görüyor</p>{/if}
-      {#if cleared}
-        <p class="cleared" role="status">
-          Sayfa temizlendi
-          <button onclick={() => act(() => board.undo())}>Geri al</button>
-        </p>
+      {#if editing}
+        <textarea bind:this={editor} bind:value={editing.text} class="editor" aria-label="Tahtaya yazı"
+          rows={Math.max(1, editing.text.split("\n").length)}
+          style:left="{(editing.x / boardWidth) * 100}%" style:top="{(editing.y / boardHeight) * 100}%"
+          style:--size={editing.size / boardWidth} style:color={editing.color}
+          onkeydown={editorKey} onblur={finishText}></textarea>
       {/if}
+      {#if sharing}<p class="on-air">Öğrenciler bu sayfayı görüyor</p>{/if}
     </div>
   </div>
+  {#if toast}
+    <p class="toast" role="status">
+      {toast.text}
+      {#if toast.undo}<button onclick={() => act(toast!.undo!)}>Geri al</button>{/if}
+    </p>
+  {/if}
 
   <nav class="pages" aria-label="Sayfalar">
     <button onclick={() => act(() => board.go(-1))} disabled={view.atStart} aria-label="Önceki sayfa">
@@ -387,12 +532,22 @@
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7" /></svg>
     </button>
     <button onclick={() => act(() => board.addPage())}>Sayfa ekle</button>
-    <button onclick={() => act(() => board.removePage())}>Sayfayı sil</button>
+    <button onclick={removePage}>Sayfayı sil</button>
+    <span class="sep"></span>
+    <button onclick={saveBoard} title="Bütün sayfaları kaydeder (Ctrl+S)">Tahtayı kaydet</button>
+    <button onclick={openBoard} title="Kaydedilmiş bir tahtayı açar (Ctrl+O)">Tahta aç</button>
+    <button onclick={savePicture} title="Bu sayfayı PNG resmi olarak kaydeder">Resim olarak kaydet</button>
+    <span class="sep"></span>
+    <div class="zoom" role="group" aria-label="Yakınlaştırma">
+      <button onclick={() => setZoom(zoom / 1.25)} disabled={zoom <= minZoom} aria-label="Uzaklaştır" title="Uzaklaştır (Ctrl+−)">−</button>
+      <button class="level" onclick={() => setZoom(1)} title="Sığdır (Ctrl+0)">%{Math.round(zoom * 100)}</button>
+      <button onclick={() => setZoom(zoom * 1.25)} disabled={zoom >= maxZoom} aria-label="Yakınlaştır" title="Yakınlaştır (Ctrl++)">+</button>
+    </div>
   </nav>
 </div>
 
 <style>
-  .board-view { height: 100%; display: flex; flex-direction: column; background: #dfe5e0; }
+  .board-view { position: relative; height: 100%; display: flex; flex-direction: column; background: #dfe5e0; }
 
   .toolbar {
     display: flex;
@@ -426,10 +581,12 @@
   .toolbar .share { background: #fff; color: var(--board-deep); border-color: #fff; font-weight: 650; }
   .toolbar .share.sharing { background: var(--chalk); border-color: var(--chalk); color: var(--ink); }
 
-  .stage { flex: 1; min-height: 0; padding: 2.25rem 1rem 1rem; display: grid; place-items: center; container-type: size; }
+  .stage { position: relative; flex: 1; min-height: 0; padding: 2.25rem 1rem 1rem; display: grid; overflow: auto; container-type: size; }
   .paper {
     position: relative;
-    width: min(100cqw, 100cqh * 16 / 9);
+    margin: auto; /* centred, yet all of it can be scrolled to when zoomed */
+    width: calc(min(100cqw, 100cqh * 16 / 9) * var(--zoom));
+    container-type: inline-size; /* the editor's font follows the paper */
     aspect-ratio: 16 / 9;
     box-shadow: 0 1px 4px rgb(24 35 31 / 0.25);
     outline: 4px solid transparent;
@@ -437,6 +594,20 @@
   .paper.sharing { outline-color: var(--chalk); }
   canvas { display: block; width: 100%; height: 100%; background: #fff; touch-action: none; cursor: crosshair; }
   .move canvas { cursor: default; }
+  .text canvas { cursor: text; }
+  .editor {
+    position: absolute;
+    min-width: 4em;
+    margin: 0;
+    padding: 0;
+    border: 1px dashed var(--board);
+    background: rgb(255 255 255 / 0.85);
+    font: 600 calc(var(--size) * 100cqw) / 1.25 "Segoe UI", system-ui, sans-serif;
+    field-sizing: content;
+    resize: none;
+    overflow: hidden;
+    white-space: pre;
+  }
   .selection { position: absolute; outline: 2px dashed var(--board); pointer-events: none; }
   .handle {
     position: absolute;
@@ -463,10 +634,10 @@
     font-weight: 650;
   }
 
-  .cleared {
+  .toast {
     position: absolute;
     left: 50%;
-    bottom: 1rem;
+    bottom: 4rem;
     translate: -50% 0;
     display: flex;
     align-items: center;
@@ -478,10 +649,13 @@
     font-weight: 600;
     box-shadow: 0 2px 8px rgb(24 35 31 / 0.3);
   }
-  .cleared button { padding: 0.25rem 0.7rem; background: #fff; color: var(--board-deep); border-color: #fff; font-weight: 650; }
+  .toast button { padding: 0.25rem 0.7rem; background: #fff; color: var(--board-deep); border-color: #fff; font-weight: 650; }
 
   .pages { display: flex; justify-content: center; align-items: center; gap: 0.5rem; padding: 0.5rem; }
   .pages span { min-width: 6.5rem; text-align: center; font-variant-numeric: tabular-nums; font-weight: 600; }
+  .pages .sep { min-width: 0; width: 1px; height: 1.5rem; background: rgb(24 35 31 / 0.2); }
+  .zoom { display: flex; gap: 0.2rem; }
+  .zoom .level { min-width: 4.2rem; justify-content: center; font-variant-numeric: tabular-nums; }
   .pages button { display: flex; align-items: center; padding: 0.35rem 0.7rem; }
   .pages svg { width: 1.1rem; height: 1.1rem; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 </style>

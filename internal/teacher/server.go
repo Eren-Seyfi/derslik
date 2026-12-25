@@ -71,6 +71,9 @@ type ServerConfig struct {
 
 	// PickFile asks for the backup file to write or read; "" means none.
 	PickFile func(save bool, name string) (string, error)
+	// PickBoard asks where to save a whiteboard file, or which one to open;
+	// "" means none.
+	PickBoard func(save bool, kind BoardFile, name string) (string, error)
 	// PickSend asks for files, or for one folder, to send to the students.
 	PickSend func(folder bool) ([]string, error)
 	// FilesTimeout is how long a student may take to answer for the files

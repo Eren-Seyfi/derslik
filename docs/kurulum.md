@@ -57,11 +57,15 @@ Gönderim, ekran yayınıyla aynı ağı kullanır; büyük bir dosya giderken y
 
 ## Beyaz tahta
 
-Öğretmen programında **Beyaz tahta**ya basın. Üstteki çubukta kalem, fosforlu kalem, silgi ve taşıma araçları, altı renk ve üç kalınlık vardır. **Resim ekle** ile bilgisayardan bir resim (PNG, JPEG, GIF, WebP, BMP) koyabilirsiniz. **Taşı** aracıyla bir çizgiyi ya da resmi sürükleyin; resmi köşesindeki kareyle büyütüp küçültün. **Sayfayı temizle** onay sormaz; birkaç saniye çıkan **Geri al** ile ya da Ctrl+Z ile sayfa geri gelir. Ctrl+Z geri alır, Ctrl+Y yineler; Page Up ve Page Down sayfa değiştirir. Alttaki düğmelerle sayfa ekleyip silebilir, sayfalar arasında gidip gelebilirsiniz.
+Öğretmen programında **Beyaz tahta**ya basın. Üstteki çubukta kalem, fosforlu kalem, silgi, yazı ve taşıma araçları, altı renk ve üç kalınlık vardır. **Yazı** aracıyla tahtaya tıklayıp yazın; Enter yazıyı koyar, Shift+Enter yeni satıra geçer, Esc vazgeçer. Yazının boyu seçili kalınlığa göredir; var olan bir yazıya yazı aracıyla tıklayınca düzeltebilirsiniz. **Resim ekle** ile bilgisayardan bir resim (PNG, JPEG, GIF, WebP, BMP) koyabilirsiniz. **Taşı** aracıyla bir çizgiyi ya da resmi sürükleyin; resmi köşesindeki kareyle büyütüp küçültün. **Sayfayı temizle** ve **Sayfayı sil** onay sormaz; birkaç saniye çıkan **Geri al** ile sayfa geri gelir.
+
+Ctrl ile fare tekerleği, dokunmatik yüzeyde iki parmağı açıp kapamak ya da alttaki **−** ve **+** düğmeleri tahtayı yalnızca sizin ekranınızda yakınlaştırır; öğrenciler her zaman bütün sayfayı görür. Yüzdeye basmak ya da Ctrl+0 tahtayı pencereye sığdırır.
+
+**Tahtayı kaydet** (Ctrl+S) bütün sayfaları `.siniftahta` dosyasına kaydeder; **Tahta aç** (Ctrl+O) onu geri getirir. Tahta boşsa açılan sayfalar onun yerine geçer, çizim varsa sona eklenir; hiçbir çizim kaybolmaz. **Resim olarak kaydet** açık sayfayı PNG resmi yapar. Ctrl+Z geri alır, Ctrl+Y yineler; Page Up ve Page Down sayfa değiştirir. Alttaki düğmelerle sayfa ekleyip silebilir, sayfalar arasında gidip gelebilirsiniz.
 
 **Öğrencilere göster**e basınca tahta, bağlı bütün öğrencilerin ekranında ekran yayını gibi tam ekran açılır ve siz çizdikçe güncellenir. Öğrenciler tahtaya çizemez. Tahta paylaşılırken ekran yayını başlatılırsa tahta kapanır; tahta gösterilirse ekran yayını biter. **Sınıf** ile kartlara dönebilirsiniz, öğrenciler tahtayı görmeye devam eder; üstteki şeritte **Tahtaya dön** çıkar.
 
-Tahtadaki sayfalar yalnızca öğretmen programı açıkken durur; kaydedilmez, program kapanınca silinir.
+Kaydedilmeyen sayfalar program kapanınca silinir.
 
 ## Sessiz kurulum
 
