@@ -92,7 +92,7 @@ Windows derlemelerinin kipi `.env`'deki `BUILD_MODE`'dur (`production` varsayıl
 - Aynı ağda çok sayıda sahte yanıt üreten biri öğretmenin bulunmasını geciktirebilir. Yedek yol, eşleştirme penceresinde IP girmektir.
 - UAC ve kilit ekranı izlenemez; yönetici yetkili pencereler kontrol edilemez.
 - Gelen dosyalar Windows Defender dışında denetlenmez ve "internetten geldi" işareti taşımaz; öğrenci gelen bir programı açarsa SmartScreen uyarmaz. Öğrenci gönderimi reddedemez.
-- Kilit Ctrl+Alt+Del'i ve yönetici yetkili pencerelere giden girdiyi tutamaz, yalnızca birincil ekranı kaplar. Öğrenci programı Görev Yöneticisi'nden kapatırsa kilit de biter.
+- Kilit Ctrl+Alt+Del'i ve yönetici yetkili pencerelere giden girdiyi tutamaz, yalnızca birincil ekranı kaplar. Hassas dokunmatik yüzeyin kaydırması kancaya uğramaz; onu kilit sürerken birincil ekranı kaplayan, alfası 1 olan örtü penceresi (`input/cover_windows.go`) tutar. Öğretmen kontrol ederken örtü gizlenir, o sırada öğrencinin kaydırması geçebilir. Öğrenci programı Görev Yöneticisi'nden kapatırsa kilit de biter.
 - Windows 10'un 2004 öncesi sürümlerinde öğretmen penceresi yayında siyah alan olarak görünür.
 - Beyaz tahtanın sayfaları kaydedilmez; öğretmen programı kapanınca gider.
 - Yayın öğrencinin klavyesini kilitlemez; öğrenci Alt+Tab ile başka programa geçebilir ama görüntü üstte kalır.

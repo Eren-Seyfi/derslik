@@ -3,7 +3,7 @@
   import { Service } from "../../bindings/derslik/internal/teacher";
   import { messageOf } from "../shared/errors";
   import {
-    board, boardHeight, boardWidth, pen, placePicture, render, toBoard,
+    board, boardHeight, boardWidth, moved, pen, placePicture, render, toBoard,
     type Item, type Picture, type Stroke, type Tool,
   } from "./board";
 
@@ -26,7 +26,7 @@
     { value: "pen", name: "Kalem", icon: "M4 20l1-4L16 5l3 3L8 19l-4 1ZM14 7l3 3" },
     { value: "marker", name: "Fosforlu kalem", icon: "M6 20h6M9 16l-3-3 8-8 3 3-8 8Zm-3-3-1 4 3-1" },
     { value: "eraser", name: "Silgi", icon: "M8 19h11M5 15l8-8 5 5-7 7H9Z" },
-    { value: "move", name: "Resmi taşı", icon: "M12 3v18M3 12h18M12 3l-2.5 2.5M12 3l2.5 2.5M12 21l-2.5-2.5M12 21l2.5-2.5M3 12l2.5-2.5M3 12l2.5 2.5M21 12l-2.5-2.5M21 12l-2.5 2.5" },
+    { value: "move", name: "Taşı", icon: "M12 3v18M3 12h18M12 3l-2.5 2.5M12 3l2.5 2.5M12 21l-2.5-2.5M12 21l2.5-2.5M3 12l2.5-2.5M3 12l2.5 2.5M21 12l-2.5-2.5M21 12l-2.5 2.5" },
   ];
 
   let tool = $state<Tool>("pen");
@@ -43,7 +43,7 @@
 
   // What the pointer is doing now; not part of the board until it ends.
   let live: Stroke | undefined;
-  let drag: { from: Picture; now: Picture; x: number; y: number; resize: boolean } | undefined;
+  let drag: { from: Item; now: Item; x: number; y: number; resize: boolean } | undefined;
   let frame = 0;
 
   let dragging = $state(false);
@@ -63,8 +63,21 @@
   // An undo can take the selected picture away.
   const box = $derived(selected && (dragging || view.items.includes(selected)) ? selected : undefined);
 
+  // Clearing asks nothing; for a few seconds it offers to take it back. Any
+  // other change ends the offer, so its undo only ever brings the page back.
+  let cleared = $state(false);
+  let clearedTimer: ReturnType<typeof setTimeout> | undefined;
+
   function changed() {
     version++;
+    cleared = false;
+  }
+
+  function clearPage() {
+    act(() => board.clear());
+    cleared = true;
+    clearTimeout(clearedTimer);
+    clearedTimer = setTimeout(() => (cleared = false), 6000);
   }
 
   function items(): readonly Item[] {
@@ -129,7 +142,10 @@
   onMount(() => {
     ctx = canvas.getContext("2d")!;
     redraw();
-    return () => cancelAnimationFrame(frame);
+    return () => {
+      cancelAnimationFrame(frame);
+      clearTimeout(clearedTimer);
+    };
   });
 
   // Every change of the board, and the start of sharing, draws it again.
@@ -148,10 +164,10 @@
     const p = point(e);
     canvas.setPointerCapture(e.pointerId);
     if (tool === "move") {
-      const pic = board.pictureAt(p.x, p.y);
-      selected = pic;
-      if (pic) {
-        drag = { from: pic, now: pic, x: p.x, y: p.y, resize: false };
+      const it = board.itemAt(p.x, p.y);
+      selected = it?.kind === "picture" ? it : undefined;
+      if (it) {
+        drag = { from: it, now: it, x: p.x, y: p.y, resize: false };
         dragging = true;
       }
       return;
@@ -191,13 +207,13 @@
       schedule();
     } else if (drag) {
       const { from, x, y, resize } = drag;
-      if (resize) {
+      if (resize && from.kind === "picture") {
         const w = Math.max(40, from.w + p.x - x);
         drag.now = { ...from, w, h: (w * from.h) / from.w };
       } else {
-        drag.now = { ...from, x: from.x + p.x - x, y: from.y + p.y - y };
+        drag.now = moved(from, p.x - x, p.y - y);
       }
-      selected = drag.now;
+      if (drag.now.kind === "picture") selected = drag.now;
       schedule();
     }
   }
@@ -213,7 +229,7 @@
       dragging = false;
       if (now !== from) {
         board.replace(from, now);
-        selected = now;
+        if (now.kind === "picture") selected = now;
       }
       changed();
     }
@@ -330,7 +346,7 @@
     {#if box}
       <button onclick={() => act(() => board.remove(box))}>Resmi sil</button>
     {/if}
-    <button onclick={() => act(() => board.clear())} disabled={view.items.length === 0}>Sayfayı temizle</button>
+    <button onclick={clearPage} disabled={view.items.length === 0}>Sayfayı temizle</button>
 
     <span class="gap"></span>
     {#if error}<p class="problem" role="alert">{error}</p>{/if}
@@ -353,6 +369,12 @@
         </div>
       {/if}
       {#if sharing}<p class="on-air">Öğrenciler bu sayfayı görüyor</p>{/if}
+      {#if cleared}
+        <p class="cleared" role="status">
+          Sayfa temizlendi
+          <button onclick={() => act(() => board.undo())}>Geri al</button>
+        </p>
+      {/if}
     </div>
   </div>
 
@@ -440,6 +462,23 @@
     font-size: 0.85rem;
     font-weight: 650;
   }
+
+  .cleared {
+    position: absolute;
+    left: 50%;
+    bottom: 1rem;
+    translate: -50% 0;
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    padding: 0.4rem 0.5rem 0.4rem 0.9rem;
+    border-radius: 6px;
+    background: var(--board-deep);
+    color: #fff;
+    font-weight: 600;
+    box-shadow: 0 2px 8px rgb(24 35 31 / 0.3);
+  }
+  .cleared button { padding: 0.25rem 0.7rem; background: #fff; color: var(--board-deep); border-color: #fff; font-weight: 650; }
 
   .pages { display: flex; justify-content: center; align-items: center; gap: 0.5rem; padding: 0.5rem; }
   .pages span { min-width: 6.5rem; text-align: center; font-variant-numeric: tabular-nums; font-weight: 600; }

@@ -117,14 +117,52 @@ export class Board {
     this.index = Math.max(0, Math.min(this.pages.length - 1, this.index + step));
   }
 
-  /** The topmost picture under a point. */
-  pictureAt(x: number, y: number): Picture | undefined {
+  /** The topmost item the move tool picks up at a point. Eraser marks are skipped. */
+  itemAt(x: number, y: number): Item | undefined {
     for (let i = this.page.items.length - 1; i >= 0; i--) {
       const it = this.page.items[i]!;
-      if (it.kind === "picture" && x >= it.x && x <= it.x + it.w && y >= it.y && y <= it.y + it.h) return it;
+      if (it.kind === "picture" ? inside(it, x, y) : !isEraser(it) && near(it, x, y)) return it;
     }
     return undefined;
   }
+}
+
+function inside(p: Picture, x: number, y: number): boolean {
+  return x >= p.x && x <= p.x + p.w && y >= p.y && y <= p.y + p.h;
+}
+
+/** How far from a line, beyond its own width, a press still picks it up. */
+const reach = 6;
+
+/** Whether a point is on a stroke: within half its width, and a little more, of a segment. */
+function near(s: Stroke, x: number, y: number): boolean {
+  const limit = s.width / 2 + reach;
+  const p = s.points;
+  if (p.length === 2) return Math.hypot(x - p[0]!, y - p[1]!) <= limit;
+  for (let i = 0; i + 3 < p.length; i += 2) {
+    if (toSegment(x, y, p[i]!, p[i + 1]!, p[i + 2]!, p[i + 3]!) <= limit) return true;
+  }
+  return false;
+}
+
+function toSegment(x: number, y: number, ax: number, ay: number, bx: number, by: number): number {
+  const dx = bx - ax;
+  const dy = by - ay;
+  const len = dx * dx + dy * dy;
+  const t = len === 0 ? 0 : Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / len));
+  return Math.hypot(x - (ax + t * dx), y - (ay + t * dy));
+}
+
+const eraserColor = "#ffffff";
+
+function isEraser(s: Stroke): boolean {
+  return s.color === eraserColor;
+}
+
+/** The item shifted by dx, dy, as a new item. */
+export function moved(it: Item, dx: number, dy: number): Item {
+  if (it.kind === "picture") return { ...it, x: it.x + dx, y: it.y + dy };
+  return { ...it, points: it.points.map((v, i) => v + (i % 2 === 0 ? dx : dy)) };
 }
 
 /** What each tool draws with. */
@@ -133,7 +171,7 @@ export function pen(tool: Tool, color: string, width: number): Omit<Stroke, "poi
     case "marker":
       return { color, width: width * 4, alpha: 0.35 };
     case "eraser":
-      return { color: "#ffffff", width: width * 6, alpha: 1 };
+      return { color: eraserColor, width: width * 6, alpha: 1 };
     default:
       return { color, width, alpha: 1 };
   }

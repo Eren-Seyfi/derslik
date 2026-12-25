@@ -12,8 +12,12 @@ type Blocker struct {
 }
 
 // AllowTeacher lets injected input through: that is how the teacher's remote
-// control arrives.
-func (b *Blocker) AllowTeacher(on bool) { b.teacher.Store(on) }
+// control arrives. While it does, the cover steps aside, or the teacher's
+// clicks would land on it.
+func (b *Blocker) AllowTeacher(on bool) {
+	b.teacher.Store(on)
+	b.followTeacher()
+}
 
 // Windows message numbers of low-level mouse events that let something go.
 const (

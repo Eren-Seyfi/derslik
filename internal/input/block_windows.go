@@ -65,11 +65,18 @@ var (
 	errBlocking = errors.New("klavye ve fare kilitlenemedi")
 )
 
-// blockImpl owns the thread whose message loop the hooks need.
+// blockImpl owns the thread whose message loop the hooks and the cover need.
 type blockImpl struct {
 	mu     sync.Mutex
 	thread uint32
+	cover  uintptr // the cover window, 0 if none
 	done   chan struct{}
+}
+
+// started is what the hook thread reports once it is up.
+type started struct {
+	cover uintptr
+	err   error
 }
 
 // Start holds input back until Stop. Calling it again changes nothing.
@@ -87,23 +94,27 @@ func (b *Blocker) Start() error {
 	active = b
 	activeMu.Unlock()
 
-	ready := make(chan error, 1)
+	ready := make(chan started, 1)
 	done := make(chan struct{})
 	go b.loop(ready, done)
-	if err := <-ready; err != nil {
+	r := <-ready
+	if r.err != nil {
 		activeMu.Lock()
 		active = nil
 		activeMu.Unlock()
-		return err
+		return r.err
 	}
 	b.impl.done = done
+	b.impl.cover = r.cover
+	b.showCover()
 	return nil
 }
 
-// loop installs the hooks on a thread of its own and serves them until Stop.
-// Low-level hooks are called on this thread; if it stopped pumping messages,
-// Windows would drop them after a moment and input would flow again.
-func (b *Blocker) loop(ready chan<- error, done chan<- struct{}) {
+// loop installs the hooks and opens the cover on a thread of its own and
+// serves them until Stop. Low-level hooks are called on this thread; if it
+// stopped pumping messages, Windows would drop them after a moment and input
+// would flow again.
+func (b *Blocker) loop(ready chan<- started, done chan<- struct{}) {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
 	defer close(done)
@@ -118,16 +129,23 @@ func (b *Blocker) loop(ready chan<- error, done chan<- struct{}) {
 				unhookWindowsHookEx.Call(h)
 			}
 		}
-		ready <- fmt.Errorf("%w: %v %v", errBlocking, kbErr, msErr)
+		ready <- started{err: fmt.Errorf("%w: %v %v", errBlocking, kbErr, msErr)}
 		return
 	}
 	b.impl.thread = windows.GetCurrentThreadId()
-	ready <- nil
+	// Without the cover, keys and buttons are still held; only what bypasses
+	// the hook, such as touchpad scrolling, gets through.
+	cover, _ := b.openCover(module)
+	ready <- started{cover: cover}
 	for {
 		r, _, _ := getMessage.Call(uintptr(unsafe.Pointer(&m)), 0, 0, 0)
 		if int32(r) <= 0 { // WM_QUIT or an error
 			break
 		}
+		dispatchMessage.Call(uintptr(unsafe.Pointer(&m)))
+	}
+	if cover != 0 {
+		destroyWindow.Call(cover)
 	}
 	unhookWindowsHookEx.Call(kb)
 	unhookWindowsHookEx.Call(ms)
@@ -143,6 +161,7 @@ func (b *Blocker) Stop() {
 	postThreadMessage.Call(uintptr(b.impl.thread), wmQuit, 0, 0)
 	<-b.impl.done
 	b.impl.done = nil
+	b.impl.cover = 0
 	activeMu.Lock()
 	active = nil
 	activeMu.Unlock()

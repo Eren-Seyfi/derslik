@@ -39,9 +39,11 @@ Listede ve kartta öğrenci bilgisayarında oturum açmış kullanıcının adı
 - **Ekranları kilitle**: öğrencilerin ekranını "Lütfen öğretmeni dinleyin" yazısı kaplar, klavye ve fare çalışmaz.
 - **Klavye ve fareyi kilitle**: öğrenciler ekranlarını görmeye devam eder, klavye ve fare çalışmaz. Altta bunu söyleyen bir şerit çıkar.
 
-**Kilidi aç** ikisini de kaldırır. Dersi bitirmek, öğretmen programını kapatmak veya bağlantının kopması da kilidi kaldırır. Ekranınızı yayınlarken ekran kilidi yayını örtmez, yalnızca klavye ve fareyi tutar. Bir öğrenciyi kontrol ederken siz o bilgisayarı kullanabilirsiniz, öğrenci kullanamaz.
+**Kilidi aç** ikisini de kaldırır. Dersi bitirmek, öğretmen programını kapatmak veya bağlantının kopması da kilidi kaldırır. Ekranınızı yayınlarken ekran kilidi yayını örtmez, yalnızca klavye ve fareyi tutar. Bir öğrenciyi kontrol ederken siz o bilgisayarı kullanabilirsiniz, öğrenci kullanamaz. Kilit yokken kontrol ederseniz fareyi hanginiz oynatırsa imleç onu izler.
 
-Kilit yalnızca birincil ekranı kaplar. Ctrl+Alt+Del her zaman çalışır. Kilitlenemeyen bilgisayarın kartında "Kilitlenemedi" yazar.
+Kontrol sırasında öğrencinin ekranında görülen kırmızı ok, o bilgisayarın kendi imlecidir; bir bilgisayarda tek imleç olur. Siz fareyi oynattığınızda bu ok sizin elinizle hareket eder.
+
+Kilit yalnızca birincil ekranı kaplar. Klavye ve fare kilidinde birincil ekranın üstüne görünmez bir örtü gelir; dizüstü dokunmatik yüzeyle iki parmak kaydırma, dokunmatik ekran ve kalem de böylece arkadaki programlara ulaşmaz. Siz kilitli bir bilgisayarı kontrol ederken örtü kalkar; o sırada öğrencinin dokunmatik yüzeyle kaydırması geçebilir. Ctrl+Alt+Del her zaman çalışır. Kilitlenemeyen bilgisayarın kartında "Kilitlenemedi" yazar.
 
 ## Dosya gönderme
 
@@ -55,7 +57,7 @@ Gönderim, ekran yayınıyla aynı ağı kullanır; büyük bir dosya giderken y
 
 ## Beyaz tahta
 
-Öğretmen programında **Beyaz tahta**ya basın. Üstteki çubukta kalem, fosforlu kalem, silgi ve resmi taşıma araçları, altı renk ve üç kalınlık vardır. **Resim ekle** ile bilgisayardan bir resim (PNG, JPEG, GIF, WebP, BMP) koyabilirsiniz; taşıma aracıyla resmi sürükleyin, köşesindeki kareyle büyütüp küçültün. Ctrl+Z geri alır, Ctrl+Y yineler; Page Up ve Page Down sayfa değiştirir. Alttaki düğmelerle sayfa ekleyip silebilir, sayfalar arasında gidip gelebilirsiniz.
+Öğretmen programında **Beyaz tahta**ya basın. Üstteki çubukta kalem, fosforlu kalem, silgi ve taşıma araçları, altı renk ve üç kalınlık vardır. **Resim ekle** ile bilgisayardan bir resim (PNG, JPEG, GIF, WebP, BMP) koyabilirsiniz. **Taşı** aracıyla bir çizgiyi ya da resmi sürükleyin; resmi köşesindeki kareyle büyütüp küçültün. **Sayfayı temizle** onay sormaz; birkaç saniye çıkan **Geri al** ile ya da Ctrl+Z ile sayfa geri gelir. Ctrl+Z geri alır, Ctrl+Y yineler; Page Up ve Page Down sayfa değiştirir. Alttaki düğmelerle sayfa ekleyip silebilir, sayfalar arasında gidip gelebilirsiniz.
 
 **Öğrencilere göster**e basınca tahta, bağlı bütün öğrencilerin ekranında ekran yayını gibi tam ekran açılır ve siz çizdikçe güncellenir. Öğrenciler tahtaya çizemez. Tahta paylaşılırken ekran yayını başlatılırsa tahta kapanır; tahta gösterilirse ekran yayını biter. **Sınıf** ile kartlara dönebilirsiniz, öğrenciler tahtayı görmeye devam eder; üstteki şeritte **Tahtaya dön** çıkar.
 

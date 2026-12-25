@@ -114,6 +114,7 @@ func (l *locker) Lock(ctx context.Context, screen bool) error {
 		l.unlock()
 		return err
 	}
+	l.raise()
 	if l.cancel == nil {
 		var rctx context.Context
 		rctx, l.cancel = context.WithCancel(context.Background())
@@ -147,6 +148,14 @@ func (l *locker) place(mode string) {
 	l.notice.raise()
 }
 
+// raise puts the input cover on top, then the lock notice above it and the
+// watch notice above both.
+func (l *locker) raise() {
+	l.blocker.Raise()
+	l.window.SetAlwaysOnTop(true)
+	l.notice.raise()
+}
+
 // keepOnTop puts the lock back over windows that came up since, and the
 // watch notice back over the lock.
 func (l *locker) keepOnTop(ctx context.Context) {
@@ -162,8 +171,7 @@ func (l *locker) keepOnTop(ctx context.Context) {
 				if !l.window.IsVisible() || l.window.IsMinimised() {
 					l.place(l.mode)
 				}
-				l.window.SetAlwaysOnTop(true)
-				l.notice.raise()
+				l.raise()
 			}
 			l.mu.Unlock()
 		}
