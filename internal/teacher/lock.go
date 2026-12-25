@@ -67,8 +67,10 @@ func (s *Server) unlock() {
 		return
 	}
 	for _, sess := range s.sessions {
-		s.queue(sess, protocol.Unlock{LockID: s.lock.id})
-		sess.lock = 0
+		if sess.lockSent != 0 {
+			s.queue(sess, protocol.Unlock{LockID: sess.lockSent})
+		}
+		sess.lock, sess.lockSent = 0, 0
 	}
 	s.lock.mode = LockOff
 	if err := s.audit.write(EventLockStopped, Device{}, ""); err != nil {
@@ -89,9 +91,18 @@ func (s *Server) relock() {
 	}
 }
 
-// sendLock needs mu.
+// sendLock needs mu. The student whose screen is shown to the class must be
+// able to use it, and is let go.
 func (s *Server) sendLock(sess *session) {
 	sess.lock = 0
+	if s.broadcast != nil && !s.broadcast.audience(sess) {
+		if sess.lockSent != 0 {
+			s.queue(sess, protocol.Unlock{LockID: sess.lockSent})
+		}
+		sess.lockSent = 0
+		return
+	}
+	sess.lockSent = s.lock.id
 	s.queue(sess, protocol.Lock{LockID: s.lock.id, Screen: s.lock.mode == LockScreen && s.broadcast == nil})
 }
 
@@ -114,7 +125,7 @@ func (s *Server) onLocked(sess *session, m protocol.Locked) {
 // deviceLock needs mu.
 func (s *Server) deviceLock(sess *session) DeviceLock {
 	switch {
-	case s.lock.mode == LockOff:
+	case s.lock.mode == LockOff, sess.lockSent == 0:
 		return DeviceUnlocked
 	case sess.lock != s.lock.id:
 		return DeviceLocking

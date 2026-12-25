@@ -66,6 +66,8 @@ func runStudent(assets fs.FS, icon, trayIcon []byte, opts config.Options) error 
 	// so that it can be closed while trying things out.
 	menu := app.NewMenu()
 	status := menu.Add(trayText[student.StatusSearching]).SetEnabled(false)
+	// Only a question to the teacher, who decides whether the class sees it.
+	ask := menu.AddCheckbox("Ekranımı sınıfa göstermek istiyorum", false).SetEnabled(false)
 	menu.Add("Öğretmenle eşleştir").OnClick(func(*application.Context) { window.invite() })
 	menu.Add("Bilgi").OnClick(func(*application.Context) { info.show() })
 	if config.Development() {
@@ -87,11 +89,23 @@ func runStudent(assets fs.FS, icon, trayIcon []byte, opts config.Options) error 
 	agent.Update = updateInbox(opts, info)
 	agent.OnUpdate = info.noteUpdate
 	info.request = agent.RequestUpdate
+	ask.OnClick(func(c *application.Context) { agent.AskToPresent(c.IsChecked()) })
+	agent.OnPresent = func(on bool) {
+		if on { // the teacher answered
+			ask.SetChecked(false)
+			menu.Update()
+		}
+	}
 	pair.OnPaired = func() {
 		agent.Wake()
 		window.closeSoon()
 	}
 	agent.OnStatus = func(s student.Status) {
+		connected := s == student.StatusConnected || s == student.StatusWatched || s == student.StatusControlled
+		ask.SetEnabled(connected)
+		if !connected {
+			ask.SetChecked(false)
+		}
 		status.SetLabel(trayText[s])
 		menu.Update()
 		tray.SetTooltip(trayTitle + ": " + trayText[s])
@@ -154,7 +168,7 @@ type indicator struct {
 }
 
 const (
-	indicatorWidth  = 400
+	indicatorWidth  = 480
 	indicatorHeight = 44
 
 	// WS_EX_NOACTIVATE | WS_EX_CONTROLPARENT | WS_EX_TOOLWINDOW | WS_EX_TOPMOST:

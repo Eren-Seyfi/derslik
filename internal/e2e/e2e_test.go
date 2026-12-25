@@ -7,6 +7,7 @@ import (
 	"context"
 	"crypto/ed25519"
 	"encoding/json"
+	"errors"
 	"image"
 	"image/jpeg"
 	"log/slog"
@@ -151,13 +152,24 @@ func (l *lab) status(name string, want teacher.Status) {
 type indicator struct {
 	mu             sync.Mutex
 	visible, fails bool
+	failPresent    bool          // only the notice of being shown to the class fails
+	presentWait    chan struct{} // holds that notice back until closed
 	shown          int
 	mode           student.Mode
 }
 
 func (i *indicator) Show(_ context.Context, m student.Mode) error {
 	i.mu.Lock()
+	wait := i.presentWait
+	i.mu.Unlock()
+	if wait != nil && (m == student.ModePresent || m == student.ModePresentControl) {
+		<-wait
+	}
+	i.mu.Lock()
 	defer i.mu.Unlock()
+	if i.failPresent && (m == student.ModePresent || m == student.ModePresentControl) {
+		return errors.New("gösterge zamanında görünmedi")
+	}
 	i.visible = !i.fails
 	i.mode = m
 	i.shown++

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"derslik/internal/capture"
+	"derslik/internal/identity"
 	"derslik/internal/protocol"
 )
 
@@ -34,15 +35,25 @@ const (
 	BroadcastOn     Broadcast = "on"
 	BroadcastFailed Broadcast = "failed" // running, but the screen cannot be captured now
 	BroadcastBoard  Broadcast = "board"  // the whiteboard is shown instead of the screen
+	// BroadcastStudent shows a student's screen to the others, see present.go.
+	BroadcastStudent Broadcast = "student"
 )
 
 var errUncovered = errors.New("öğretmen penceresi yakalamadan gizlenemedi")
 
 type broadcast struct {
-	id     uint32
-	board  bool // pictures come from the whiteboard, not the screen
-	cancel context.CancelFunc
-	done   chan struct{}
+	id    uint32
+	board bool // pictures come from the whiteboard, not the screen
+	// student is the one whose screen is shown, zero for the teacher's own.
+	// That student gets no broadcast and no lock.
+	student identity.Fingerprint
+	present uint32 // the presentation's id, told to the student
+	cancel  context.CancelFunc
+	done    chan struct{}
+
+	// The newest student picture, decoded; only runBroadcast uses them.
+	seq uint32
+	img *image.RGBA
 
 	// Both belong to Server.mu.
 	failed  bool
@@ -62,19 +73,26 @@ func (s *Server) StartBroadcast() {
 
 func (s *Server) startBroadcast(board bool) {
 	s.mu.Lock()
-	defer s.cfg.OnChange()
-	defer s.mu.Unlock()
+	s.beginBroadcast(&broadcast{board: board})
+	s.mu.Unlock()
+	s.cfg.OnChange()
+}
+
+// beginBroadcast starts b unless another broadcast runs. It needs mu.
+func (s *Server) beginBroadcast(b *broadcast) bool {
 	if s.broadcast != nil || s.ctx.Err() != nil {
-		return
+		return false
 	}
 	s.broadcastID++
 	ctx, cancel := context.WithCancel(s.ctx)
-	b := &broadcast{id: s.broadcastID, board: board, cancel: cancel, done: make(chan struct{})}
+	b.id, b.cancel, b.done = s.broadcastID, cancel, make(chan struct{})
 	before := s.lastBroadcast
 	s.broadcast, s.lastBroadcast = b, b
 	s.recordBroadcast(EventBroadcastStarted, b)
 	for _, sess := range s.sessions {
-		s.queue(sess, protocol.BroadcastStart{BroadcastID: b.id})
+		if b.audience(sess) {
+			s.queue(sess, protocol.BroadcastStart{BroadcastID: b.id})
+		}
 	}
 	s.relock()
 	go func() {
@@ -82,16 +100,25 @@ func (s *Server) startBroadcast(board bool) {
 		if before != nil {
 			<-before.done // its OnBroadcast(false) must not follow our true
 		}
-		if !board { // the board shows no screen, the window need not hide
+		if b.ownScreen() { // the board shows no screen, the window need not hide
 			s.cfg.OnBroadcast(true)
 			defer s.cfg.OnBroadcast(false)
 		}
 		s.runBroadcast(ctx, b)
 	}()
+	return true
 }
+
+// ownScreen tells whether the teacher's screen is captured.
+func (b *broadcast) ownScreen() bool { return !b.board && b.student.IsZero() }
+
+// audience tells whether a student gets the broadcast: everybody but the one
+// whose screen it is.
+func (b *broadcast) audience(sess *session) bool { return sess.fp != b.student }
 
 func (s *Server) StopBroadcast() {
 	s.mu.Lock()
+	s.dropPending() // a student's screen asked for but not yet shown
 	s.stopBroadcast()
 	s.mu.Unlock()
 	s.cfg.OnChange()
@@ -102,13 +129,19 @@ func (s *Server) stopBroadcast() {
 	if s.broadcast == nil {
 		return
 	}
-	s.broadcast.cancel()
+	b := s.broadcast
+	b.cancel()
 	for _, sess := range s.sessions {
-		s.queue(sess, protocol.BroadcastStop{BroadcastID: s.broadcast.id})
+		if b.audience(sess) {
+			s.queue(sess, protocol.BroadcastStop{BroadcastID: b.id})
+		}
 		sess.showing = false
 	}
-	s.recordBroadcast(EventBroadcastStopped, s.broadcast)
+	s.recordBroadcast(EventBroadcastStopped, b)
 	s.broadcast = nil
+	if !b.student.IsZero() {
+		s.endPresent(b)
+	}
 	s.relock()
 }
 
@@ -118,6 +151,8 @@ func (s *Server) recordBroadcast(event string, b *broadcast) {
 	reason := ""
 	if b.board {
 		reason = "board"
+	} else if !b.student.IsZero() {
+		reason = "student"
 	}
 	if err := s.audit.write(event, Device{}, reason); err != nil {
 		s.cfg.Log.Error("yayın kaydı yazılamadı", "hata", err)
@@ -241,7 +276,7 @@ func (p *pictures) moving(img *image.RGBA, l level, now time.Time) (data []byte,
 // connection carries quickly.
 func (s *Server) sharpen(b *broadcast, p *pictures, img *image.RGBA) {
 	// Encoding takes a while, so it happens between the locks.
-	need := func(sess *session) bool { return !sess.sharp }
+	need := func(sess *session) bool { return !sess.sharp && b.audience(sess) }
 	if !s.anySession(need) {
 		return
 	}
@@ -249,7 +284,9 @@ func (s *Server) sharpen(b *broadcast, p *pictures, img *image.RGBA) {
 		p.of, p.clear = img, nil
 		p.sharp, _ = p.png(img)
 	}
-	need = func(sess *session) bool { return !sess.sharp && (p.sharp == nil || !sess.carries(len(p.sharp))) }
+	need = func(sess *session) bool {
+		return !sess.sharp && b.audience(sess) && (p.sharp == nil || !sess.carries(len(p.sharp)))
+	}
 	if p.clear == nil && s.anySession(need) {
 		p.clear, _ = p.jpeg(img, level{protocol.BroadcastWidth, protocol.BroadcastHeight, 95})
 	}
@@ -259,7 +296,7 @@ func (s *Server) sharpen(b *broadcast, p *pictures, img *image.RGBA) {
 		return
 	}
 	for _, sess := range s.sessions {
-		if sess.sharp {
+		if sess.sharp || !b.audience(sess) {
 			continue
 		}
 		sess.sharp = true
@@ -313,7 +350,9 @@ func (s *Server) stillThere(b *broadcast) {
 		return
 	}
 	for _, sess := range s.sessions {
-		s.queue(sess, protocol.BroadcastAlive{BroadcastID: b.id})
+		if b.audience(sess) {
+			s.queue(sess, protocol.BroadcastAlive{BroadcastID: b.id})
+		}
 	}
 }
 
@@ -328,6 +367,9 @@ func (s *Server) forget(b *broadcast) {
 func (s *Server) picture(b *broadcast) (*image.RGBA, error) {
 	if b.board {
 		return s.boardPicture(), nil
+	}
+	if !b.student.IsZero() {
+		return s.studentPicture(b)
 	}
 	return s.captureCovered()
 }
@@ -358,6 +400,9 @@ func (s *Server) share(b *broadcast, data []byte, sharp bool) {
 	}
 	b.picture = data
 	for _, sess := range s.sessions {
+		if !b.audience(sess) {
+			continue
+		}
 		sess.offered++
 		if sess.pictures.Put(data) {
 			sess.missed++
@@ -422,6 +467,8 @@ func (s *Server) Broadcast() Broadcast {
 		return BroadcastOff
 	case s.broadcast.board:
 		return BroadcastBoard
+	case !s.broadcast.student.IsZero():
+		return BroadcastStudent
 	case s.broadcast.failed:
 		return BroadcastFailed
 	}

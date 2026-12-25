@@ -18,6 +18,9 @@ type Mode string
 const (
 	ModeWatch   Mode = "watch"
 	ModeControl Mode = "control"
+	// The same two while the screen is shown to the class, see present.go.
+	ModePresent        Mode = "present"
+	ModePresentControl Mode = "present_control"
 )
 
 // Indicator is the notice the student sees while being watched or controlled.

@@ -131,6 +131,9 @@ type Server struct {
 	broadcast     *broadcast // nil while the teacher's screen is not shown
 	lastBroadcast *broadcast // may still be winding down
 	broadcastID   uint32
+	pending       *presentation // a student's screen, until its notice is up
+	presentID     uint32
+	presentFailed bool // the last presentation never started
 	lock          lockState
 	lockID        uint32
 	board         *image.RGBA // newest picture of the whiteboard, see board.go
@@ -176,10 +179,13 @@ type session struct {
 	sharp    bool                   // has the best picture of a still screen
 
 	lock       uint32 // id of the lock this student confirmed
+	lockSent   uint32 // id of the last lock sent, 0 if none holds
 	lockFailed bool
-	rate       float64 // measured bytes per second, zero if unknown
-	offered    int     // pictures since the last look
-	missed     int     // of these, replaced before they were sent
+
+	wantsToPresent bool    // the student asked to show its screen
+	rate           float64 // measured bytes per second, zero if unknown
+	offered        int     // pictures since the last look
+	missed         int     // of these, replaced before they were sent
 }
 
 // Start opens the ports. Without an unlocked identity there is no Server, and
@@ -352,6 +358,10 @@ func (s *Server) serve(ctx context.Context, c *transport.Conn, cs *tls.Connectio
 			s.onUpdateResult(sess.fp, m)
 		case protocol.UpdateRequest:
 			s.onUpdateRequest(ctx, c, sess.fp)
+		case protocol.PresentShown:
+			s.onPresentShown(sess, m)
+		case protocol.PresentRequest:
+			s.onPresentRequest(sess, m)
 		default:
 			return
 		}
@@ -385,7 +395,7 @@ func (s *Server) register(ctx context.Context, peer identity.VerifiedPeer, c *tr
 	if !s.lesson.IsZero() {
 		s.askWatch(sess)
 	}
-	if s.broadcast != nil {
+	if s.broadcast != nil && s.broadcast.audience(sess) {
 		s.queue(sess, protocol.BroadcastStart{BroadcastID: s.broadcast.id})
 		if s.broadcast.picture != nil {
 			sess.pictures.Put(s.broadcast.picture) // a still screen is sharpened after it
@@ -456,6 +466,7 @@ func (s *Server) askWatch(sess *session) {
 }
 
 func (s *Server) endWatch(sess *session, reason string) {
+	s.stopPresentOf(sess.fp) // it is the watch's pictures that are shown
 	s.endControl(sess, reason)
 	if sess.watching {
 		s.record(EventWatchStopped, sess.fp, reason)
@@ -622,6 +633,10 @@ type DeviceView struct {
 	FilesReason  string `json:"filesReason"`
 	Seq          uint32 `json:"seq"`     // zero while there is no picture
 	Showing      bool   `json:"showing"` // the broadcast is on this screen
+	// WantsToPresent: the student asked to show its screen to the class.
+	WantsToPresent bool `json:"wantsToPresent"`
+	// Presenting: this screen is shown to the class now.
+	Presenting bool `json:"presenting"`
 	// Version is of the program there, as it said at its last connection.
 	Version string       `json:"version"`
 	Update  DeviceUpdate `json:"update"`
@@ -655,6 +670,8 @@ func (s *Server) Devices() []DeviceView {
 		if sess := s.sessions[d.Fingerprint]; sess != nil {
 			v.Showing = sess.showing
 			v.Lock = s.deviceLock(sess)
+			v.WantsToPresent = sess.wantsToPresent
+			v.Presenting = s.broadcast != nil && s.broadcast.student == sess.fp
 			switch {
 			case sess.watching:
 				v.Status = StatusWatching

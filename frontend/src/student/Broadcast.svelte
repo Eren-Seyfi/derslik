@@ -46,6 +46,6 @@
 
 <style>
   main { height: 100vh; position: relative; overflow: hidden; background: #000; }
-  div { position: absolute; top: 0; left: 50%; width: 400px; transform: translateX(-50%); }
+  div { position: absolute; top: 0; left: 50%; width: 480px; transform: translateX(-50%); }
   canvas { display: block; width: 100%; height: 100%; object-fit: contain; }
 </style>

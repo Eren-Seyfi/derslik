@@ -34,7 +34,8 @@
     <main>
       {#if enlarged}
         {#key enlarged.id}
-          <Enlarged {room} device={enlarged} control={room.state.control} />
+          <Enlarged {room} device={enlarged} control={room.state.control} presenting={room.state.presenting}
+            presentPending={room.state.presentPending} presentFailed={room.state.presentFailed} />
         {/key}
       {:else if boardOpen}
         <Board sharing={room.state.broadcast === Broadcast.BroadcastBoard} {online} onclose={() => (boardOpen = false)} />

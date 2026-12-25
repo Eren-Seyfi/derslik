@@ -59,6 +59,8 @@ type Agent struct {
 	Inbox     Inbox // where files from the teacher go
 	Log       *slog.Logger
 	OnStatus  func(Status)
+	// OnPresent tells when the screen starts and stops being shown to the class.
+	OnPresent func(on bool)
 
 	// AppVersion is the version told to the teacher; empty is config.Version.
 	AppVersion string
@@ -77,6 +79,7 @@ type Agent struct {
 
 	wake    chan struct{}
 	request chan struct{}
+	asks    chan bool // to present, see present.go
 }
 
 // NewAgent fills in the production settings.
@@ -89,6 +92,7 @@ func NewAgent(store Store, hostname string, c capture.Capturer, inj input.Inject
 		Locker:         lk,
 		Seeker:         discovery.Seeker{Port: netguard.UDPPort, Policy: policy},
 		OnStatus:       func(Status) {},
+		OnPresent:      func(bool) {},
 		OnUpdate:       func(UpdateState) {},
 		RecheckPairing: 2 * time.Second,
 		LongWait:       5 * time.Minute,
@@ -97,6 +101,7 @@ func NewAgent(store Store, hostname string, c capture.Capturer, inj input.Inject
 		PictureTimeout: pictureTimeout,
 		wake:           make(chan struct{}, 1),
 		request:        make(chan struct{}, 1),
+		asks:           make(chan bool, 1),
 	}
 }
 
@@ -278,6 +283,7 @@ func (a *Agent) session(ctx context.Context, c *transport.Conn) error {
 	// next watch may show it again.
 	var now *running
 	var cast *broadcast
+	shown := &notice{inner: a.Indicator} // watch and control speak through it
 	held := &lock{locker: a.Locker, conn: c, log: a.Log}
 	files := &receiver{inbox: a.Inbox, conn: c, log: a.Log}
 	update := &updater{inbox: a.Update, conn: c, log: a.Log, version: hello.AppVersion,
@@ -326,7 +332,7 @@ func (a *Agent) session(ctx context.Context, c *transport.Conn) error {
 		switch m := m.(type) {
 		case protocol.WatchStart:
 			now.stop()
-			now = a.startWatch(ctx, c, protocol.WatchView(m))
+			now = a.startWatch(ctx, c, shown, protocol.WatchView(m))
 		case protocol.WatchView:
 			if now != nil && m.WatchID == now.id {
 				now.view.set(m)
@@ -356,6 +362,12 @@ func (a *Agent) session(ctx context.Context, c *transport.Conn) error {
 		case protocol.BroadcastAlive:
 			if cast != nil && m.BroadcastID == cast.id {
 				cast.alive()
+			}
+		case protocol.PresentStart:
+			a.present(ctx, c, shown, m)
+		case protocol.PresentStop:
+			if shown.stopPresent(ctx, m.PresentID) {
+				a.OnPresent(false)
 			}
 		case protocol.Lock:
 			held.start(ctx, m)
@@ -403,6 +415,8 @@ func (a *Agent) sendRequests(ctx context.Context, c frameConn) {
 			return
 		case <-a.request:
 			c.Send(ctx, protocol.UpdateRequest{})
+		case want := <-a.asks:
+			c.Send(ctx, protocol.PresentRequest{Want: want})
 		}
 	}
 }
@@ -423,10 +437,10 @@ func (r *running) stop() {
 	}
 }
 
-func (a *Agent) startWatch(session context.Context, c frameConn, m protocol.WatchView) *running {
+func (a *Agent) startWatch(session context.Context, c frameConn, ind Indicator, m protocol.WatchView) *running {
 	ctx, cancel := context.WithCancel(session)
 	r := &running{id: m.WatchID, view: newView(m), cancel: cancel, done: make(chan struct{})}
-	r.control = &control{ctx: ctx, session: session, conn: c, indicator: a.Indicator, keyboard: a.Keyboard, pointer: a.Pointer, log: a.Log, timeout: a.InputTimeout,
+	r.control = &control{ctx: ctx, session: session, conn: c, indicator: ind, keyboard: a.Keyboard, pointer: a.Pointer, log: a.Log, timeout: a.InputTimeout,
 		onChange: func(active bool) {
 			a.Locker.AllowTeacher(active)
 			if active {
@@ -437,7 +451,7 @@ func (a *Agent) startWatch(session context.Context, c frameConn, m protocol.Watc
 		}}
 	go func() {
 		defer close(r.done)
-		watch{session, c, a.Capturer, a.Indicator, a.Log, m.WatchID, r.view,
+		watch{session, c, a.Capturer, ind, a.Log, m.WatchID, r.view,
 			func() { a.OnStatus(StatusWatched); r.control.allow() }, r.control.close}.run(ctx)
 		a.OnStatus(StatusConnected)
 	}()

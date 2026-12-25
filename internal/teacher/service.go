@@ -35,9 +35,15 @@ type State struct {
 	Enlarged      string       `json:"enlarged"` // device id, or empty for the grid
 	Control       Control      `json:"control"`
 	Broadcast     Broadcast    `json:"broadcast"`
-	Lock          Lock         `json:"lock"`
-	Files         FilesView    `json:"files"`
-	DevPassword   string       `json:"devPassword"` // shown in a development build
+	// Presenting is the student whose screen is, or is about to be, shown to
+	// the class; PresentPending while its notice comes up. PresentFailed:
+	// the last one never started.
+	Presenting     string    `json:"presenting"`
+	PresentPending bool      `json:"presentPending"`
+	PresentFailed  bool      `json:"presentFailed"`
+	Lock           Lock      `json:"lock"`
+	Files          FilesView `json:"files"`
+	DevPassword    string    `json:"devPassword"` // shown in a development build
 }
 
 // Service is the teacher interface's only way into the program.
@@ -96,6 +102,7 @@ func (s *Service) State() State {
 	}
 	st := State{Phase: PhaseOpen, Fingerprint: srv.id.Fingerprint().Display(), Devices: srv.Devices(), Broadcast: srv.Broadcast(), Lock: srv.Locked(), Files: srv.Files(), DevPassword: s.cfg.DevPassword}
 	st.Enlarged, st.Control = srv.Enlarged()
+	st.Presenting, st.PresentPending, st.PresentFailed = srv.Presentation()
 	if start, ok := srv.Lesson(); ok {
 		st.Lesson, st.LessonSeconds = true, int(time.Since(start).Seconds())
 	}
@@ -232,6 +239,16 @@ func (s *Service) SetLock(mode Lock) error {
 		return err
 	}
 	return srv.SetLock(mode)
+}
+
+// Present shows a watched student's screen to the other students.
+func (s *Service) Present(id string) error {
+	return s.edit(id, func(srv *Server, fp identity.Fingerprint) error { return srv.Present(fp) })
+}
+
+// DismissPresent forgets a student's wish to show its screen.
+func (s *Service) DismissPresent(id string) error {
+	return s.edit(id, func(srv *Server, fp identity.Fingerprint) error { srv.DismissPresent(fp); return nil })
 }
 
 // ShowBoard shows the whiteboard to the students instead of the screen.

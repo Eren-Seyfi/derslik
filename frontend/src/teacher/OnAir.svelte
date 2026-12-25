@@ -11,13 +11,17 @@
   } = $props();
 
   const board = $derived(broadcast === Broadcast.BroadcastBoard);
+  const shown = $derived(devices.find((d) => d.presenting));
 
-  const online = $derived(devices.filter((d) => d.status !== "offline" && d.status !== "update").length);
+  // The student whose screen it is does not get it.
+  const online = $derived(devices.filter((d) => d.status !== "offline" && d.status !== "update" && !d.presenting).length);
   const showing = $derived(devices.filter((d) => d.showing).length);
   const text = $derived(
     broadcast === Broadcast.BroadcastFailed
       ? "Ekran görüntünüz şu anda alınamıyor. Bir Windows onay penceresi açıksa kapatın."
-      : online === 0
+      : shown
+        ? `${shown.name} ekranı ${online} bilgisayardan ${devices.filter((d) => d.showing).length} tanesinde açık.`
+        : online === 0
         ? `Bağlı bilgisayar yok. Bağlanan olunca ${board ? "beyaz tahta" : "ekranınız"} orada açılır.`
         : board
           ? `Beyaz tahta bağlı ${online} bilgisayardan ${showing} tanesinde açık.`
@@ -29,7 +33,9 @@
   <i aria-hidden="true"></i>
   <p role="status">{text}</p>
   <!-- On the open board the toolbar has its own stop button. -->
-  {#if !board}
+  {#if shown}
+    <button onclick={() => room.run(() => Service.StopBroadcast())}>Göstermeyi bitir</button>
+  {:else if !board}
     <button onclick={() => room.run(() => Service.StopBroadcast())}>Yayını bitir</button>
   {:else if !boardOpen}
     <button class="back" onclick={onboard}>Tahtaya dön</button>

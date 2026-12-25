@@ -198,6 +198,8 @@
             {device}
             picture={room.pictures[device.id] ?? 0}
             onenlarge={() => room.run(() => Service.Enlarge(device.id))}
+            onpresent={() => room.run(() => Service.Present(device.id))}
+            ondismiss={() => room.run(() => Service.DismissPresent(device.id))}
             onedit={() => (editingId = device.id)}
             onmove={(step) => moveBy(index, step)}
           />

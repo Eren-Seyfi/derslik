@@ -13,7 +13,7 @@ import (
 )
 
 // Version changes whenever the two sides can no longer talk to each other.
-const Version = 7
+const Version = 8
 
 const (
 	MaxText  = 16 << 10
@@ -150,6 +150,29 @@ type (
 	}
 )
 
+// Presenting shows one student's screen to the others. The teacher relays
+// that student's watch pictures as its own broadcast; the student's notice
+// says so first, and only then does anything go to the class.
+type (
+	PresentStart struct {
+		PresentID uint32 `json:"presentId"`
+	}
+	// PresentShown answers PresentStart. OK is false if the notice failed;
+	// then nothing is shown.
+	PresentShown struct {
+		PresentID uint32 `json:"presentId"`
+		OK        bool   `json:"ok"`
+	}
+	PresentStop struct {
+		PresentID uint32 `json:"presentId"`
+	}
+	// PresentRequest says that the student wants to show its screen, or no
+	// longer does. The teacher decides.
+	PresentRequest struct {
+		Want bool `json:"want"`
+	}
+)
+
 // Locking keeps the student's own keyboard and mouse away. It needs a notice on
 // screen like watching does: Screen covers everything with it, otherwise a
 // banner says that input is locked. A new Lock replaces the one before.
@@ -219,6 +242,10 @@ func (BroadcastShowing) kind() string { return "broadcast_showing" }
 func (Lock) kind() string             { return "lock" }
 func (Unlock) kind() string           { return "unlock" }
 func (Locked) kind() string           { return "locked" }
+func (PresentStart) kind() string     { return "present_start" }
+func (PresentShown) kind() string     { return "present_shown" }
+func (PresentStop) kind() string      { return "present_stop" }
+func (PresentRequest) kind() string   { return "present_request" }
 func (PairHello) kind() string        { return "pair_hello" }
 func (PairAccept) kind() string       { return "pair_accept" }
 func (PairDone) kind() string         { return "pair_done" }
@@ -292,9 +319,13 @@ func (m WatchStopped) Validate() error {
 	known := m.Reason == ReasonRequested || m.Reason == ReasonIndicator || m.Reason == ReasonCapture
 	return errors.Join(check(m.WatchID > 0, "watchId"), check(known, "reason"))
 }
-func (m Lock) Validate() error   { return check(m.LockID > 0, "lockId") }
-func (m Unlock) Validate() error { return check(m.LockID > 0, "lockId") }
-func (m Locked) Validate() error { return check(m.LockID > 0, "lockId") }
+func (m PresentStart) Validate() error { return check(m.PresentID > 0, "presentId") }
+func (m PresentShown) Validate() error { return check(m.PresentID > 0, "presentId") }
+func (m PresentStop) Validate() error  { return check(m.PresentID > 0, "presentId") }
+func (PresentRequest) Validate() error { return nil }
+func (m Lock) Validate() error         { return check(m.LockID > 0, "lockId") }
+func (m Unlock) Validate() error       { return check(m.LockID > 0, "lockId") }
+func (m Locked) Validate() error       { return check(m.LockID > 0, "lockId") }
 func (m PairHello) Validate() error {
 	return errors.Join(check(m.Protocol > 0, "protocol"),
 		check(ValidName(m.Hostname), "hostname"), check(len(m.Request) == RequestLen, "request"))
@@ -331,13 +362,15 @@ func CleanName(s, fallback string) string {
 var decoders = map[Direction]map[string]func([]byte) (Message, error){
 	FromStudent: {"hello": into[Hello], "watch_started": into[WatchStarted], "watch_stopped": into[WatchStopped],
 		"control_started": into[ControlStarted], "control_stopped": into[ControlStopped], "broadcast_showing": into[BroadcastShowing], "locked": into[Locked],
-		"files_result": into[FilesResult], "update_request": into[UpdateRequest], "update_result": into[UpdateResult]},
+		"files_result": into[FilesResult], "update_request": into[UpdateRequest], "update_result": into[UpdateResult],
+		"present_shown": into[PresentShown], "present_request": into[PresentRequest]},
 	FromTeacher: {"welcome": into[Welcome], "watch_start": into[WatchStart], "watch_stop": into[WatchStop],
 		"watch_view": into[WatchView], "control_start": into[ControlStart], "control_stop": into[ControlStop], "input": into[Input],
 		"broadcast_start": into[BroadcastStart], "broadcast_stop": into[BroadcastStop],
 		"broadcast_alive": into[BroadcastAlive], "lock": into[Lock], "unlock": into[Unlock],
 		"files_start": into[FilesStart], "file_entry": into[FileEntry], "files_end": into[FilesEnd], "files_cancel": into[FilesCancel],
-		"update_offer": into[UpdateOffer], "update_end": into[UpdateEnd], "update_cancel": into[UpdateCancel]},
+		"update_offer": into[UpdateOffer], "update_end": into[UpdateEnd], "update_cancel": into[UpdateCancel],
+		"present_start": into[PresentStart], "present_stop": into[PresentStop]},
 	PairFromStudent: {"pair_hello": into[PairHello], "pair_done": into[PairDone]},
 	PairFromTeacher: {"pair_accept": into[PairAccept]},
 }

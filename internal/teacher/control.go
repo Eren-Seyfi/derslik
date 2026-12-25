@@ -33,7 +33,7 @@ const inputWait = 2 * time.Second
 // viewOf returns the size and rate a device should be sending. Needs mu.
 func (s *Server) viewOf(sess *session) protocol.WatchView {
 	v := protocol.WatchView{WatchID: sess.watchID, MaxWidth: gridWidth, MaxHeight: gridHeight, FPS: gridFPS}
-	if sess.fp == s.enlarged {
+	if sess.fp == s.enlarged || s.presenting(sess.fp) {
 		v.MaxWidth, v.MaxHeight, v.FPS = protocol.MaxWidth, protocol.MaxHeight, enlargedFPS
 	}
 	return v

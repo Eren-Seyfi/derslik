@@ -67,6 +67,16 @@ Ctrl ile fare tekerleği, dokunmatik yüzeyde iki parmağı açıp kapamak ya da
 
 Kaydedilmeyen sayfalar program kapanınca silinir.
 
+## Öğrencinin ekranını sınıfa gösterme
+
+Ders sürerken bir öğrencinin kartına basıp ekranını büyütün ve **Sınıfa göster**e basın. O öğrencinin ekranının üstündeki uyarı "Ekranınız sınıfa gösteriliyor" olur; uyarı çıkmadan hiçbir görüntüsü başka bilgisayara gitmez. Sonra ekranı, öteki bütün öğrencilerde sizin ekran yayınınız gibi tam ekran açılır. Gösterilen öğrenci kendi bilgisayarını kullanmaya devam eder: ona yayın gelmez, kilit de onu tutmaz. Siz ızgaraya dönebilir, başka öğrencileri büyütebilirsiniz; gösterme sürer.
+
+Öğrenci kendisi de isteyebilir: sağ alttaki Sınıf simgesinin menüsünde **Ekranımı sınıfa göstermek istiyorum**u işaretler. Kartında "Ekranını sınıfa göstermek istiyor" çıkar; **Göster** ekranı sınıfa açar, **Hayır** isteği kaldırır. İstek yalnızca bir sorudur, siz onaylamadan hiçbir şey gösterilmez.
+
+**Göstermeyi bitir** (büyütülmüş ekranda ya da üstteki şeritte) gösterimi kaldırır. Dersi bitirmek, ekran yayını ya da tahta başlatmak, başka bir öğrenciyi göstermek veya öğrencinin bağlantısının kopması da kaldırır. Başlangıcı ve bitişi kayıt dosyasına yazılır; kayıt yazılamazsa gösterim başlamaz.
+
+Görüntü, öğrencinin öğretmene gönderdiği büyütülmüş görüntüdür; öğrenciler birbirine bağlanmaz.
+
 ## Sessiz kurulum
 
 Yönetici yetkisiyle çalıştırın. Hiçbir pencere açılmaz.

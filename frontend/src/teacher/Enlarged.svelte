@@ -7,7 +7,16 @@
   import { inputEvent, InputQueue } from "./inputQueue";
   import { pictureArea, toRatio, Wheel } from "./pointer";
 
-  let { room, device, control }: { room: Classroom; device: DeviceView; control: Control } = $props();
+  let { room, device, control, presenting, presentPending, presentFailed }: {
+    room: Classroom;
+    device: DeviceView;
+    control: Control;
+    presenting: string; // the student shown to the class, if any
+    presentPending: boolean;
+    presentFailed: boolean;
+  } = $props();
+
+  const shownHere = $derived(presenting === device.id);
 
   let stage: HTMLElement;
   let canvas: HTMLCanvasElement;
@@ -17,14 +26,18 @@
   const controlling = $derived(control === Control.ControlOn);
   const live = $derived(device.status === "watching");
   const status = $derived(
-    controlling
+    shownHere && presentPending
+      ? "Öğrencinin ekranında uyarı bekleniyor…"
+      : presentFailed && !presenting
+        ? "Öğrencinin ekranında uyarı çıkmadı, ekran sınıfa gösterilmedi."
+        : controlling
       ? "Fare ve klavyeniz bu bilgisayarı kontrol ediyor. Bırakmak için Ctrl+Shift+F12."
       : control === Control.ControlStarting
         ? "Kontrol isteniyor…"
         : control === Control.ControlFailed
           ? "Kontrol sona erdi veya açılamadı. Yeniden deneyebilirsiniz."
           : live
-            ? "Ekran izleniyor."
+            ? shownHere ? "Ekran sınıfa gösteriliyor." : "Ekran izleniyor."
             : device.status === "offline"
               ? "Bağlantı koptu. Bilgisayar geri gelince görüntü sürer."
               : "Görüntü bekleniyor…",
@@ -139,6 +152,8 @@
 
   const close = () => room.run(() => Service.Shrink());
 
+  const togglePresent = () => room.run(() => (shownHere ? Service.StopBroadcast() : Service.Present(device.id)));
+
   onMount(() => stage.focus());
 </script>
 
@@ -151,6 +166,10 @@
       <h1>{device.name}</h1>
       <p role="status">{status}</p>
     </div>
+    <button class={["present", { on: shownHere }]} onclick={togglePresent} disabled={!live && !shownHere}
+      title="Bu ekranı öteki öğrencilere gösterir; öğrenciye söylenir">
+      {shownHere ? "Göstermeyi bitir" : "Sınıfa göster"}
+    </button>
     <button class="main" onclick={toggleControl} disabled={busy || (!live && !controlling)}>
       {controlling || control === Control.ControlStarting ? "Kontrolü bırak" : "Kontrol et"}
     </button>
@@ -199,6 +218,8 @@
   header p { opacity: 0.85; }
   .quiet { background: transparent; border-color: rgb(255 255 255 / 0.45); color: #fff; }
   .quiet:hover { border-color: #fff; }
+  .present { background: transparent; border-color: rgb(255 255 255 / 0.6); color: #fff; font-weight: 650; }
+  .present.on { background: var(--chalk); border-color: var(--chalk); color: var(--ink); }
   .main { min-width: 9rem; color: var(--board-deep); font-weight: 650; }
   .controlling .main { background: var(--alarm); border-color: #fff; color: #fff; }
   .problem { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: 0.6rem 1rem; background: #f7e3e0; }

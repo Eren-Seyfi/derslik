@@ -3,10 +3,12 @@
   import { tileUpdate } from "./info";
   import { seen } from "./when";
 
-  let { device, picture, onenlarge, onedit, onmove }: {
+  let { device, picture, onenlarge, onpresent, ondismiss, onedit, onmove }: {
     device: DeviceView;
     picture: number;
     onenlarge: () => void;
+    onpresent: () => void;
+    ondismiss: () => void;
     onedit: () => void;
     onmove: (step: number) => void;
   } = $props();
@@ -41,6 +43,7 @@
     if (lockFailed) return "Kilitlenemedi";
     if (filesFailed) return `Dosya alınamadı: ${filesReason}`;
     let text = states[device.status];
+    if (device.presenting) text = "Sınıfa gösteriliyor";
     if (device.lock === DeviceLock.DeviceLocked) text += " · kilitli";
     if (device.lock === DeviceLock.DeviceLocking) text += " · kilitleniyor…";
     if (device.files === DeviceFiles.FilesSending) text += ` · dosya %${device.filesPercent}`;
@@ -63,13 +66,21 @@
   }
 </script>
 
-<article class={[device.status, { on, failed }]}>
+<article class={[device.status, { on, failed, presenting: device.presenting }]}>
   {#if live}
     <button class="screen" onclick={onenlarge} title="Büyüt" aria-label={`${device.name} ekranını büyüt`}>
       <img src={`/frames/${device.id}?s=${picture}`} alt="" draggable="false" />
     </button>
   {:else}
     <div class="screen"><span>{screenText}</span></div>
+  {/if}
+  {#if device.wantsToPresent}
+    <div class="asks" role="status">
+      <p>Ekranını sınıfa göstermek istiyor</p>
+      <button class="yes" onclick={onpresent} disabled={device.status !== "watching"}
+        title={device.status === "watching" ? "" : "Önce dersi başlatın"}>Göster</button>
+      <button onclick={ondismiss}>Hayır</button>
+    </div>
   {/if}
   <div class="body">
     <div class="text">
@@ -93,6 +104,12 @@
   }
   article.watching { border-color: var(--chalk); box-shadow: 0 0 0 2px var(--chalk); }
   article.update, article.problem { border-color: var(--alarm); }
+  article.presenting { border-color: var(--board); box-shadow: 0 0 0 3px var(--board); }
+
+  .asks { display: flex; align-items: center; gap: 0.4rem; padding: 0.45rem 0.6rem; background: #f6ecc8; }
+  .asks p { flex: 1; min-width: 0; margin: 0; font-size: 0.85rem; font-weight: 650; }
+  .asks button { padding: 0.2rem 0.6rem; font-size: 0.85rem; }
+  .asks .yes { background: var(--board); border-color: var(--board); color: #fff; }
 
   .screen {
     width: 100%;
