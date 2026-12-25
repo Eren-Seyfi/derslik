@@ -72,7 +72,7 @@ func TestCheckOnlineNewer(t *testing.T) {
 	o := newOnlineKit(t, newUpdateKit(t), newer)
 	o.svc.checkOnline(true)
 	v := o.svc.OnlineView()
-	if v.Phase != OnlineAvailable || v.Latest != newer || o.rel.downloads.Load() != 0 {
+	if v.Phase != OnlineAvailable || v.Latest != newer || v.Size <= 0 || v.Current != config.Version || o.rel.downloads.Load() != 0 {
 		t.Fatalf("%+v, %d downloads", v, o.rel.downloads.Load())
 	}
 }

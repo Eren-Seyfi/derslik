@@ -34,6 +34,8 @@ const (
 type OnlineView struct {
 	Phase       OnlinePhase `json:"phase"`
 	Latest      string      `json:"latest"`      // the newer version
+	Size        int64       `json:"size"`        // of its update file, in bytes
+	Current     string      `json:"current"`     // this program's version
 	Percent     int         `json:"percent"`     // downloaded
 	Error       string      `json:"error"`       // why it failed
 	Auto        bool        `json:"auto"`        // install without asking
@@ -77,7 +79,7 @@ func (s *Service) OnlineView() OnlineView {
 	s.omu.Lock()
 	o := s.online
 	s.omu.Unlock()
-	v := OnlineView{Phase: o.phase, Latest: o.latest.Version, Percent: o.percent, Error: o.err,
+	v := OnlineView{Phase: o.phase, Latest: o.latest.Version, Size: o.latest.Size, Current: config.Version, Percent: o.percent, Error: o.err,
 		Auto: loadSettings(s.cfg.Dir).AutoUpdate, LastFailure: lastFailure(s.cfg.UpdateResult, config.Version)}
 	if s.cfg.Releases != nil {
 		v.Checks = true

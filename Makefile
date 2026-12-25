@@ -265,19 +265,24 @@ update: eski-surumler frontend mode syso
 	rm -rf bin/guncelleme bin/update
 	$(call SETUP,$(UPDATE_DIR),hayir,$(SETUP_EXE))
 	go run ./cmd/release paketle -key "$(RELEASE_KEY)" -version $(VERSION) -mode $(BUILD_MODE) -in $(UPDATE_DIR)/$(SETUP_EXE) -out $(UPDATE_DIR)/$(UPDATE_FILE)
-	go run ./cmd/release liste -key "$(RELEASE_KEY)" -version $(VERSION) -url $(RELEASE_URL) -notes "$(NOT)" -dir $(UPDATE_DIR) $(RELEASE_FILES)
+	go run ./cmd/release liste -key "$(RELEASE_KEY)" -version $(VERSION) -url $(RELEASE_URL) -notes "$(NOTES)" -dir $(UPDATE_DIR) $(RELEASE_FILES)
 	cd $(UPDATE_DIR) && sha256sum --check --quiet SHA256SUMS
 	wails3 updater verify -manifest $(UPDATE_DIR)/manifest.json -publickey "$$(xxd -r -p build/yayin.pub | base64 -w0)"
 
 # GitHub Release: bin/update/'in tamamı. Güncelleme dosyası (öğretmen programları
-# onu bulur), WebView2'siz kurulum, SHA256SUMS ve manifest.json. Linux ve macOS denemeleri konmaz. make yayinla NOT="ne değişti"
+# onu bulur), WebView2'siz kurulum, SHA256SUMS ve manifest.json. Linux ve macOS denemeleri konmaz.
+# Not: NOT="tek satır" ya da NOT_DOSYA=notlar.md (çok satırlı; başlık, madde, kalın,
+# kod ve tablo öğretmen programında da biçimli görünür).
+NOTES = $(if $(NOT_DOSYA),$$(cat "$(NOT_DOSYA)"),$(NOT))
+
 yayinla:
 	@[ "$(BUILD_MODE)" = production ] || { echo "GitHub'a yalnızca production sürüm yüklenir (.env'deki BUILD_MODE=$(BUILD_MODE))."; exit 1; }
-	@[ -n "$(NOT)" ] || { echo 'Sürüm notu gerekli: make yayinla NOT="ne değişti"'; exit 1; }
+	@[ -z "$(NOT_DOSYA)" ] || [ -s "$(NOT_DOSYA)" ] || { echo "Not dosyası yok ya da boş: $(NOT_DOSYA)"; exit 1; }
+	@[ -n "$(NOT)$(NOT_DOSYA)" ] || { echo 'Sürüm notu gerekli: make yayinla NOT="ne değişti" ya da NOT_DOSYA=notlar.md'; exit 1; }
 	@command -v gh >/dev/null || { echo "gh (GitHub CLI) yok."; exit 1; }
 	@! gh release view v$(VERSION) >/dev/null 2>&1 || { echo "v$(VERSION) zaten yayında."; exit 1; }
 	$(MAKE) update
 	gh release create v$(VERSION) $(addprefix $(UPDATE_DIR)/,$(RELEASE_FILES) SHA256SUMS manifest.json) \
-		--title "Sınıf $(VERSION)" --notes "$(NOT)"
+		--title "Sınıf $(VERSION)" --notes "$(NOTES)"
 
 check: test build-windows
