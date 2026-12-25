@@ -283,6 +283,7 @@ func (a *Agent) session(ctx context.Context, c *transport.Conn) error {
 	// next watch may show it again.
 	var now *running
 	var cast *broadcast
+	var first early                      // a picture that came before its broadcast
 	shown := &notice{inner: a.Indicator} // watch and control speak through it
 	held := &lock{locker: a.Locker, conn: c, log: a.Log}
 	files := &receiver{inbox: a.Inbox, conn: c, log: a.Log}
@@ -313,9 +314,12 @@ func (a *Agent) session(ctx context.Context, c *transport.Conn) error {
 		}
 		switch f := f.(type) {
 		case *protocol.Frame:
-			// Pictures of a stopped broadcast may still be on their way.
+			// Pictures of a stopped broadcast may still be on their way, and
+			// the first of a new one may come before its start.
 			if cast != nil && f.ID == cast.id {
 				cast.put(f.Picture)
+			} else {
+				first.keep(f)
 			}
 			continue
 		case *protocol.Chunk:
@@ -359,6 +363,9 @@ func (a *Agent) session(ctx context.Context, c *transport.Conn) error {
 		case protocol.BroadcastStart:
 			cast.stop()
 			cast = a.startBroadcast(ctx, c, m.BroadcastID)
+			if p := first.take(m.BroadcastID); p != nil {
+				cast.put(p)
+			}
 		case protocol.BroadcastAlive:
 			if cast != nil && m.BroadcastID == cast.id {
 				cast.alive()

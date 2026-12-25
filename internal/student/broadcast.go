@@ -87,3 +87,23 @@ func (b *broadcast) run(ctx, session context.Context, c frameConn, p Projector, 
 		}
 	}
 }
+
+// early keeps the newest picture that came before its broadcast was started:
+// the teacher writes messages and pictures separately, and a still screen
+// sends no other picture. Only one is kept, and only the teacher sends them.
+type early struct {
+	id      uint32
+	picture []byte
+}
+
+func (e *early) keep(f *protocol.Frame) { e.id, e.picture = f.ID, f.Picture }
+
+// take returns the picture if it belongs to broadcast id, and forgets it.
+func (e *early) take(id uint32) []byte {
+	p := e.picture
+	if e.id != id {
+		p = nil
+	}
+	e.id, e.picture = 0, nil
+	return p
+}

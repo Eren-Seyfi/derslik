@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"sync"
+	"time"
 
 	"derslik/internal/protocol"
 )
@@ -84,13 +85,18 @@ func (a *Agent) present(ctx context.Context, c frameConn, n *notice, m protocol.
 	sctx, cancel := context.WithTimeout(ctx, indicatorTimeout)
 	err := n.startPresent(sctx, m.PresentID)
 	cancel()
+	since := time.Now().UnixMilli() // a picture of this millisecond may be older
 	if err != nil {
 		a.Log.Warn("sınıfa gösterme uyarısı çıkmadı", "hata", err)
 	} else {
 		a.Log.Info("ekran sınıfa gösteriliyor")
 		a.OnPresent(true)
 	}
-	c.Send(ctx, protocol.PresentShown{PresentID: m.PresentID, OK: err == nil})
+	shown := protocol.PresentShown{PresentID: m.PresentID, OK: err == nil}
+	if shown.OK {
+		shown.Since = since
+	}
+	c.Send(ctx, shown)
 }
 
 // AskToPresent tells the teacher that the student wants to show its screen,

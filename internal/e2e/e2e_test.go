@@ -193,7 +193,13 @@ func (c *camera) Capture() (*image.RGBA, error) {
 	if !c.ind.Visible() {
 		c.uncovered.Add(1)
 	}
-	return image.NewRGBA(image.Rect(0, 0, 640, 360)), nil
+	img := image.NewRGBA(image.Rect(0, 0, 640, 360))
+	if c.ind.is(student.ModePresent)() { // what the class may see is white
+		for i := range img.Pix {
+			img.Pix[i] = 0xff
+		}
+	}
+	return img, nil
 }
 
 type pupil struct {

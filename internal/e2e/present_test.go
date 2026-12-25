@@ -43,7 +43,7 @@ func TestPresent(t *testing.T) {
 	l.ok(l.svc.Present(id))
 	eventually(t, "notice", a.ind.is(student.ModePresent))
 	l.shows(b, true)
-	eventually(t, "pictures", func() bool { return b.wall.count() >= 2 })
+	eventually(t, "pictures", func() bool { return b.wall.count() >= 1 })
 	b.wall.mu.Lock()
 	cfg, _, err := image.DecodeConfig(bytes.NewReader(b.wall.pictures[len(b.wall.pictures)-1]))
 	b.wall.mu.Unlock()
@@ -85,6 +85,32 @@ func TestPresent(t *testing.T) {
 	}
 	if !started || !stopped {
 		t.Fatal("presentation not in the log")
+	}
+}
+
+// A picture taken before the notice said so never goes to the class, even
+// though the teacher already has it.
+func TestPresentOnlyLaterPictures(t *testing.T) {
+	l := newLab(t)
+	a, b := l.presentLab(t)
+	wait := make(chan struct{})
+	a.ind.mu.Lock()
+	a.ind.presentWait = wait
+	a.ind.mu.Unlock()
+	l.ok(l.svc.Present(l.device("PC-A").ID))
+	time.Sleep(300 * time.Millisecond) // the teacher gets pictures of before
+	close(wait)
+	eventually(t, "pictures", func() bool { return b.wall.count() >= 1 })
+	b.wall.mu.Lock()
+	defer b.wall.mu.Unlock()
+	for _, p := range b.wall.pictures {
+		img, _, err := image.Decode(bytes.NewReader(p))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if r, _, _, _ := img.At(0, 0).RGBA(); r < 0x8000 {
+			t.Fatal("the class saw a picture taken before the notice")
+		}
 	}
 }
 

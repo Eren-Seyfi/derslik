@@ -158,10 +158,13 @@ type (
 		PresentID uint32 `json:"presentId"`
 	}
 	// PresentShown answers PresentStart. OK is false if the notice failed;
-	// then nothing is shown.
+	// then nothing is shown. Since is when the notice was up, in Unix
+	// milliseconds of the student's clock: only pictures taken later, by the
+	// same clock, go to the class.
 	PresentShown struct {
 		PresentID uint32 `json:"presentId"`
 		OK        bool   `json:"ok"`
+		Since     int64  `json:"since,omitempty"`
 	}
 	PresentStop struct {
 		PresentID uint32 `json:"presentId"`
@@ -320,7 +323,9 @@ func (m WatchStopped) Validate() error {
 	return errors.Join(check(m.WatchID > 0, "watchId"), check(known, "reason"))
 }
 func (m PresentStart) Validate() error { return check(m.PresentID > 0, "presentId") }
-func (m PresentShown) Validate() error { return check(m.PresentID > 0, "presentId") }
+func (m PresentShown) Validate() error {
+	return errors.Join(check(m.PresentID > 0, "presentId"), check(!m.OK || m.Since > 0, "since"))
+}
 func (m PresentStop) Validate() error  { return check(m.PresentID > 0, "presentId") }
 func (PresentRequest) Validate() error { return nil }
 func (m Lock) Validate() error         { return check(m.LockID > 0, "lockId") }

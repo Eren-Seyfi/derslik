@@ -6,6 +6,7 @@ import (
 	"image"
 	"image/draw"
 	"image/jpeg"
+	"time"
 
 	"derslik/internal/identity"
 	"derslik/internal/protocol"
@@ -97,7 +98,7 @@ func (s *Server) onPresentShown(sess *session, m protocol.PresentShown) {
 	default:
 		s.pending = nil
 		s.stopBroadcast()
-		if !s.beginBroadcast(&broadcast{student: p.fp, present: p.id}) {
+		if !s.beginBroadcast(&broadcast{student: p.fp, present: p.id, since: time.UnixMilli(m.Since)}) {
 			s.endPresent(&broadcast{student: p.fp, present: p.id})
 		}
 	}
@@ -151,7 +152,8 @@ func (s *Server) studentPicture(b *broadcast) (*image.RGBA, error) {
 	s.mu.Lock()
 	var data []byte
 	var seq uint32
-	if sess := s.sessions[b.student]; sess != nil && sess.watching {
+	// Only a picture taken after the notice was up, by the student's clock.
+	if sess := s.sessions[b.student]; sess != nil && sess.watching && sess.frameAt.After(b.since) {
 		data, seq = sess.frame, sess.seq
 	}
 	s.mu.Unlock()

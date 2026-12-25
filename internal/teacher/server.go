@@ -167,6 +167,7 @@ type session struct {
 	problem  bool
 	retryAt  time.Time
 	frame    []byte
+	frameAt  time.Time // when the student took it, by its clock
 	seq      uint32
 
 	controlID uint32
@@ -471,7 +472,7 @@ func (s *Server) endWatch(sess *session, reason string) {
 	if sess.watching {
 		s.record(EventWatchStopped, sess.fp, reason)
 	}
-	sess.watching, sess.asked, sess.frame = false, false, nil
+	sess.watching, sess.asked, sess.frame, sess.frameAt = false, false, nil, time.Time{}
 }
 
 func (s *Server) record(event string, fp identity.Fingerprint, reason string) error {
@@ -525,7 +526,7 @@ func (s *Server) onFrame(sess *session, f *protocol.Frame) {
 		s.mu.Unlock()
 		return
 	}
-	sess.frame = f.Picture
+	sess.frame, sess.frameAt = f.Picture, f.Captured
 	sess.seq++
 	id, seq := sess.fp.String(), sess.seq
 	s.mu.Unlock()

@@ -48,8 +48,11 @@ type broadcast struct {
 	// That student gets no broadcast and no lock.
 	student identity.Fingerprint
 	present uint32 // the presentation's id, told to the student
-	cancel  context.CancelFunc
-	done    chan struct{}
+	// since is when the student's notice was up, by its clock; pictures taken
+	// before it never go to the class.
+	since  time.Time
+	cancel context.CancelFunc
+	done   chan struct{}
 
 	// The newest student picture, decoded; only runBroadcast uses them.
 	seq uint32
