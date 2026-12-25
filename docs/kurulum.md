@@ -4,7 +4,7 @@ Bu belge, programı okul bilgisayarlarına kuran kişi içindir. Windows 10 veya
 
 ## İlk kurulum
 
-Önce öğretmen bilgisayarını, sonra öğrenci bilgisayarlarını kurun. Hepsinde aynı dosya kullanılır: `Sinif-Kurulum-<sürüm>-windows-amd64.exe` (ör. `Sinif-Kurulum-0.12.2-windows-amd64.exe`). Dosyalar [GitHub'daki son sürüm sayfasındadır](https://github.com/Eren-Seyfi/derslik/releases/latest). İndirilen dosyanın bozulmadığını görmek için komut isteminde `certutil -hashfile <dosya> SHA256` yazıp çıkan değeri sürümdeki `SHA256SUMS` dosyasındakiyle karşılaştırın.
+Önce öğretmen bilgisayarını, sonra öğrenci bilgisayarlarını kurun. Hepsinde aynı dosya kullanılır: `Sinif-Kurulum-<sürüm>-windows-amd64.exe` (ör. `Sinif-Kurulum-1.0.0-windows-amd64.exe`). Dosyalar [GitHub'daki son sürüm sayfasındadır](https://github.com/Eren-Seyfi/derslik/releases/latest). İndirilen dosyanın bozulmadığını görmek için komut isteminde `certutil -hashfile <dosya> SHA256` yazıp çıkan değeri sürümdeki `SHA256SUMS` dosyasındakiyle karşılaştırın.
 
 1. Dosyaya çift tıklayın ve Windows izin isteyince **Evet** deyin. Windows "kişisel bilgisayarınızı korudu" derse **Ek bilgi**, sonra **Yine de çalıştır**a basın. Program imzalı olmadığı için bu uyarı çıkar. Kurulumdan sonra Windows Defender programı silerse bkz. [Windows Defender programı silerse](#windows-defender-programı-silerse).
 2. **Öğretmen bilgisayarı** veya **Öğrenci bilgisayarı**nı seçin.
