@@ -1,9 +1,9 @@
 {
-	"fixed": { "file_version": "1.0.1" },
+	"fixed": { "file_version": "1.0.2" },
 	"info": {
 		"0000": {
-			"ProductVersion": "1.0.1",
-			"FileVersion": "1.0.1",
+			"ProductVersion": "1.0.2",
+			"FileVersion": "1.0.2",
 			"FileDescription": "Sınıf kurulumu",
 			"ProductName": "Sınıf",
 			"CompanyName": "Eren Seyfi",
