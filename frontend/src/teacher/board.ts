@@ -33,6 +33,7 @@ export interface Text {
   text: string;
   color: string;
   size: number; // font size on the board
+  angle?: number; // degrees about its middle, clockwise; none is 0
 }
 
 export type Item = Stroke | Picture | Text;
@@ -160,7 +161,52 @@ export class Board {
 }
 
 function inside(p: Picture | Text, x: number, y: number): boolean {
+  if (p.kind === "text" && p.angle) {
+    // Turn the point back the other way about the middle.
+    const cx = p.x + p.w / 2;
+    const cy = p.y + p.h / 2;
+    const a = (-p.angle * Math.PI) / 180;
+    const dx = x - cx;
+    const dy = y - cy;
+    x = cx + dx * Math.cos(a) - dy * Math.sin(a);
+    y = cy + dx * Math.sin(a) + dy * Math.cos(a);
+  }
   return x >= p.x && x <= p.x + p.w && y >= p.y && y <= p.y + p.h;
+}
+
+/** The box an item takes before it is turned; a stroke's holds half its width. */
+export function bounds(it: Item): { x: number; y: number; w: number; h: number } {
+  if (it.kind !== "stroke") return { x: it.x, y: it.y, w: it.w, h: it.h };
+  const xs = it.points.filter((_, i) => i % 2 === 0);
+  const ys = it.points.filter((_, i) => i % 2 === 1);
+  const r = it.width / 2;
+  const x = Math.min(...xs) - r;
+  const y = Math.min(...ys) - r;
+  return { x, y, w: Math.max(...xs) + r - x, h: Math.max(...ys) + r - y };
+}
+
+export const minTextSize = 12;
+export const maxTextSize = 400;
+
+/** Text at another font size, measured again, its middle where it was. */
+export function resizeText(t: Text, size: number, measure: (line: string, size: number) => number): Text {
+  size = Math.round(Math.min(maxTextSize, Math.max(minTextSize, size)));
+  const box = layoutText(t.text, size, (l) => measure(l, size));
+  return { ...t, size, ...box, x: t.x + (t.w - box.w) / 2, y: t.y + (t.h - box.h) / 2 };
+}
+
+/** Folds an angle into -180..180. */
+function fold(a: number): number {
+  const r = ((((a + 180) % 360) + 360) % 360) - 180;
+  return r === -180 ? 180 : r;
+}
+
+export function rotated(t: Text, angle: number): Text {
+  return { ...t, angle: fold(angle) };
+}
+
+export function snapAngle(a: number, step = 15): number {
+  return fold(Math.round(a / step) * step);
 }
 
 /** How far from a line, beyond its own width, a press still picks it up. */
@@ -242,6 +288,10 @@ export function readBoardFile(text: string): Page[] {
 }
 
 const colorPattern = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i;
+
+export function isColor(s: string): boolean {
+  return colorPattern.test(s);
+}
 // Only pictures the board itself makes: the file cannot point anywhere.
 const picturePattern = /^data:image\/(png|jpeg|gif|webp|bmp);base64,[A-Za-z0-9+/]*={0,2}$/;
 
@@ -267,7 +317,10 @@ function readItem(v: unknown): Item {
       return { kind: "picture", src: it.src, x: num(it.x), y: num(it.y), w: num(it.w, 1), h: num(it.h, 1) };
     case "text":
       if (typeof it.text !== "string" || it.text.length > maxText) throw new Error("Tahta dosyası bozuk.");
-      return { kind: "text", text: it.text, color: color(), size: num(it.size, 4, 400), x: num(it.x), y: num(it.y), w: num(it.w, 0), h: num(it.h, 0) };
+      return {
+        kind: "text", text: it.text, color: color(), size: num(it.size, 4, 400), x: num(it.x), y: num(it.y), w: num(it.w, 0), h: num(it.h, 0),
+        ...(it.angle === undefined ? {} : { angle: num(it.angle, -180, 180) }),
+      };
   }
   throw new Error("Tahta dosyası bozuk.");
 }
@@ -327,7 +380,14 @@ function draw(ctx: CanvasRenderingContext2D, it: Item, images: Map<string, HTMLI
     ctx.fillStyle = it.color;
     ctx.font = textFont(it.size);
     ctx.textBaseline = "top";
+    ctx.save();
+    if (it.angle) {
+      ctx.translate(it.x + it.w / 2, it.y + it.h / 2);
+      ctx.rotate((it.angle * Math.PI) / 180);
+      ctx.translate(-(it.x + it.w / 2), -(it.y + it.h / 2));
+    }
     it.text.split("\n").forEach((line, i) => ctx.fillText(line, it.x, it.y + i * it.size * lineHeight));
+    ctx.restore();
     return;
   }
   if (it.kind === "picture") {

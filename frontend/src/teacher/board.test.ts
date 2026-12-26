@@ -2,7 +2,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-  Board, boardHeight, boardWidth, layoutText, moved, pen, pictureSources, placePicture, readBoardFile, toBoard, writeBoardFile, type Item,
+  Board, boardHeight, boardWidth, bounds, isColor, layoutText, moved, pen, pictureSources, placePicture, readBoardFile, resizeText, rotated,
+  snapAngle, toBoard, writeBoardFile, type Item, type Text,
 } from "./board.ts";
 
 const line = (n: number): Item => ({ kind: "stroke", color: "#000", width: 3, alpha: 1, points: [n, n, n + 1, n + 1] });
@@ -187,4 +188,58 @@ test("a page's pictures are each named once, in order", () => {
     "data:image/png;base64,B",
   ]);
   assert.deepEqual(pictureSources([line(1)]), []);
+});
+
+const word = (over: Partial<Text> = {}): Text => ({ kind: "text", x: 100, y: 100, w: 200, h: 50, text: "Merhaba", color: "#000000", size: 40, ...over });
+const measure = (line: string) => line.length * 10;
+
+test("a stroke's box holds every point and half its width", () => {
+  const s: Item = { kind: "stroke", color: "#000", width: 10, alpha: 1, points: [10, 20, 50, 5, 30, 40] };
+  assert.deepEqual(bounds(s), { x: 5, y: 0, w: 50, h: 45 });
+  assert.deepEqual(bounds(word()), { x: 100, y: 100, w: 200, h: 50 });
+});
+
+test("resized text keeps its middle and stays within its sizes", () => {
+  const t = word({ text: "abcd", w: 40, h: 50, size: 40 });
+  const big = resizeText(t, 80, measure);
+  assert.equal(big.size, 80);
+  assert.equal(big.w, 40); // measure does not depend on size here
+  assert.equal(big.h, 100);
+  assert.equal(big.x + big.w / 2, t.x + t.w / 2);
+  assert.equal(big.y + big.h / 2, t.y + t.h / 2);
+  assert.equal(resizeText(t, 2, measure).size, 12);
+  assert.equal(resizeText(t, 9000, measure).size, 400);
+});
+
+test("angles fold into -180..180 and snap to steps", () => {
+  assert.equal(rotated(word(), 190).angle, -170);
+  assert.equal(rotated(word(), -540).angle, 180);
+  assert.equal(snapAngle(22), 15);
+  assert.equal(snapAngle(-23), -30);
+});
+
+test("turned text is picked up where it is drawn", () => {
+  const b = new Board();
+  const t = word({ x: 100, y: 100, w: 200, h: 40, angle: 90 }); // middle 200, 120; now 40 wide, 200 high
+  b.add(t);
+  assert.equal(b.itemAt(200, 50), t);
+  assert.equal(b.itemAt(110, 110), undefined); // a corner of the unturned box
+});
+
+test("a board file keeps the angle of text; older files have none", () => {
+  const b = new Board();
+  b.add(word({ angle: 30 }));
+  assert.equal((readBoardFile(writeBoardFile(b))[0]!.items[0] as Text).angle, 30);
+  const old = JSON.stringify({ format: "sinif-tahta", version: 1, pages: [{ items: [word()] }] });
+  assert.equal((readBoardFile(old)[0]!.items[0] as Text).angle ?? 0, 0);
+  const bad = JSON.stringify({ format: "sinif-tahta", version: 1, pages: [{ items: [word({ angle: 400 })] }] });
+  assert.throws(() => readBoardFile(bad));
+});
+
+test("only colours written as #rgb or #rrggbb are colours", () => {
+  assert.ok(isColor("#1f5fbf"));
+  assert.ok(isColor("#abc"));
+  assert.ok(!isColor("red"));
+  assert.ok(!isColor("#12345"));
+  assert.ok(!isColor("url(x)"));
 });

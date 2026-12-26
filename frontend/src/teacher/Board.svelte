@@ -4,8 +4,8 @@
   import Dialog from "../shared/Dialog.svelte";
   import { messageOf } from "../shared/errors";
   import {
-    board, boardHeight, boardWidth, layoutText, lineHeight, moved, pen, pictureSources, placePicture, readBoardFile, render, textFont,
-    toBoard, writeBoardFile, type Item, type Picture, type Stroke, type Text, type Tool,
+    board, boardHeight, boardWidth, bounds, isColor, layoutText, lineHeight, moved, pen, pictureSources, placePicture, readBoardFile, render,
+    resizeText, rotated, snapAngle, textFont, toBoard, writeBoardFile, type Item, type Picture, type Stroke, type Text, type Tool,
   } from "./board";
 
   let { sharing, online, onclose }: { sharing: boolean; online: number; onclose: () => void } = $props();
@@ -35,13 +35,16 @@
   let color = $state(colors[0]!.value);
   let width = $state(widths[1]!.value);
   let version = $state(0); // bumped after every change to the board
-  let selected = $state.raw<Picture>();
+  let selected = $state.raw<Item>();
+  // Colours picked with "Başka renk", newest first, while the program is open.
+  let ownColors = $state<string[]>([]);
+  let colorPicker: HTMLInputElement;
   let error = $state("");
 
   // Font sizes on the board for the three widths.
   const textSizes: Record<number, number> = { 3: 32, 6: 48, 12: 72 };
   // The text being written: where, what, and the item it replaces.
-  let editing = $state<{ x: number; y: number; size: number; color: string; text: string; old?: Text }>();
+  let editing = $state<{ x: number; y: number; size: number; color: string; text: string; angle: number; old?: Text }>();
   let editor = $state<HTMLTextAreaElement>();
 
   // The teacher's own view; students always get the whole board.
@@ -57,7 +60,7 @@
 
   // What the pointer is doing now; not part of the board until it ends.
   let live: Stroke | undefined;
-  let drag: { from: Item; now: Item; x: number; y: number; resize: boolean } | undefined;
+  let drag: { from: Item; now: Item; x: number; y: number; mode: "move" | "resize" | "rotate" } | undefined;
   let frame = 0;
 
   let dragging = $state(false);
@@ -74,8 +77,19 @@
       atEnd: board.index === board.pages.length - 1,
     };
   });
-  // An undo can take the selected picture away.
+  // An undo can take the selected item away.
   const box = $derived(selected && (dragging || view.items.includes(selected)) ? selected : undefined);
+  const area = $derived(box && bounds(box));
+  // Where the selected item ends up on screen, turned: the bar goes under it.
+  const outer = $derived.by(() => {
+    if (!area) return undefined;
+    const t = box?.kind === "text" ? ((box.angle ?? 0) * Math.PI) / 180 : 0;
+    const hw = Math.abs((area.w / 2) * Math.cos(t)) + Math.abs((area.h / 2) * Math.sin(t));
+    const hh = Math.abs((area.w / 2) * Math.sin(t)) + Math.abs((area.h / 2) * Math.cos(t));
+    const cx = area.x + area.w / 2;
+    const cy = area.y + area.h / 2;
+    return { left: Math.max(0, cx - hw), bottom: Math.min(boardHeight, cy + hh) };
+  });
 
   // A short message under the board. Clearing asks nothing; for a few
   // seconds its message offers to take it back. Any other change ends the
@@ -197,9 +211,9 @@
     canvas.setPointerCapture(e.pointerId);
     if (tool === "move") {
       const it = board.itemAt(p.x, p.y);
-      selected = it?.kind === "picture" ? it : undefined;
+      selected = it;
       if (it) {
-        drag = { from: it, now: it, x: p.x, y: p.y, resize: false };
+        drag = { from: it, now: it, x: p.x, y: p.y, mode: "move" };
         dragging = true;
       }
       return;
@@ -209,23 +223,72 @@
     schedule();
   }
 
-  function startResize(e: PointerEvent) {
+  function startHandle(e: PointerEvent, mode: "resize" | "rotate") {
     if (!box || e.button !== 0) return;
     e.stopPropagation();
     canvas.setPointerCapture(e.pointerId);
     const p = point(e);
-    drag = { from: box, now: box, x: p.x, y: p.y, resize: true };
+    drag = { from: box, now: box, x: p.x, y: p.y, mode };
     dragging = true;
+  }
+
+  // Text at another size, measured with the board's own font.
+  function sized(t: Text, size: number): Text {
+    return resizeText(t, size, (line, s) => {
+      ctx.font = textFont(s);
+      return ctx.measureText(line).width;
+    });
+  }
+
+  // A picture keeps its shape, text changes its font size.
+  function scaled(it: Item, w: number): Item {
+    if (it.kind === "picture") {
+      w = Math.max(40, w);
+      return { ...it, w, h: (w * it.h) / it.w };
+    }
+    if (it.kind === "text") return sized(it, (it.size * w) / Math.max(1, it.w));
+    return it;
+  }
+
+  // Replaces the selected item, as one step to undo.
+  function change(next: Item) {
+    if (!box || next === box) return;
+    board.replace(box, next);
+    selected = next;
+    changed();
   }
 
   function resizeKey(e: KeyboardEvent) {
     if (!box || (e.key !== "ArrowRight" && e.key !== "ArrowLeft")) return;
     e.preventDefault();
-    const w = Math.max(40, box.w * (e.key === "ArrowRight" ? 1.1 : 1 / 1.1));
-    const next = { ...box, w, h: (w * box.h) / box.w };
-    board.replace(box, next);
-    selected = next;
-    changed();
+    if (box.kind !== "stroke") change(scaled(box, box.w * (e.key === "ArrowRight" ? 1.1 : 1 / 1.1)));
+  }
+
+  function rotateKey(e: KeyboardEvent) {
+    if (box?.kind !== "text" || (e.key !== "ArrowRight" && e.key !== "ArrowLeft")) return;
+    e.preventDefault();
+    change(rotated(box, snapAngle((box.angle ?? 0) + (e.key === "ArrowRight" ? 15 : -15))));
+  }
+
+  function grow(factor: number) {
+    if (box?.kind === "text") change(sized(box, box.size * factor));
+  }
+
+  // A swatch colours the selected text too.
+  function pick(c: string) {
+    color = c;
+    if (box?.kind === "text") {
+      if (box.color !== c) change({ ...box, color: c });
+      return;
+    }
+    if (tool === "eraser" || tool === "move") tool = "pen";
+  }
+
+  function pickOwn() {
+    const c = colorPicker.value.toLowerCase();
+    if (!isColor(c)) return;
+    ownColors = [c, ...ownColors.filter((o) => o !== c)].slice(0, 4);
+    pick(c);
   }
 
   function move(e: PointerEvent) {
@@ -238,14 +301,19 @@
       pts.push(p.x, p.y);
       schedule();
     } else if (drag) {
-      const { from, x, y, resize } = drag;
-      if (resize && from.kind === "picture") {
-        const w = Math.max(40, from.w + p.x - x);
-        drag.now = { ...from, w, h: (w * from.h) / from.w };
+      const { from, x, y, mode } = drag;
+      if (mode === "resize") {
+        if (from.kind !== "stroke") drag.now = scaled(from, from.w + p.x - x);
+      } else if (mode === "rotate" && from.kind === "text") {
+        // The handle sits above the middle, so straight up is no turn.
+        const cx = from.x + from.w / 2;
+        const cy = from.y + from.h / 2;
+        const a = (Math.atan2(p.y - cy, p.x - cx) * 180) / Math.PI + 90;
+        drag.now = rotated(from, e.shiftKey ? snapAngle(a) : Math.round(a));
       } else {
         drag.now = moved(from, p.x - x, p.y - y);
       }
-      if (drag.now.kind === "picture") selected = drag.now;
+      selected = drag.now;
       schedule();
     }
   }
@@ -261,7 +329,7 @@
       dragging = false;
       if (now !== from) {
         board.replace(from, now);
-        if (now.kind === "picture") selected = now;
+        selected = now;
       }
       changed();
     }
@@ -272,10 +340,10 @@
     finishText();
     const it = board.itemAt(x, y);
     if (it?.kind === "text") {
-      editing = { x: it.x, y: it.y, size: it.size, color: it.color, text: it.text, old: it };
+      editing = { x: it.x, y: it.y, size: it.size, color: it.color, text: it.text, angle: it.angle ?? 0, old: it };
     } else {
       const size = textSizes[width] ?? 48;
-      editing = { x, y: y - (size * lineHeight) / 2, size, color, text: "" };
+      editing = { x, y: y - (size * lineHeight) / 2, size, color, text: "", angle: 0 };
     }
     selected = undefined;
     await tick();
@@ -293,7 +361,10 @@
       return;
     }
     ctx.font = textFont(e.size);
-    const item: Text = { kind: "text", x: e.x, y: e.y, text, color: e.color, size: e.size, ...layoutText(text, e.size, (l) => ctx.measureText(l).width) };
+    const item: Text = {
+      kind: "text", x: e.x, y: e.y, text, color: e.color, size: e.size, ...layoutText(text, e.size, (l) => ctx.measureText(l).width),
+      ...(e.angle ? { angle: e.angle } : {}),
+    };
     if (e.old) {
       if (e.old.text !== text) act(() => board.replace(e.old!, item));
     } else act(() => board.add(item));
@@ -514,9 +585,18 @@
     <div class="group" role="radiogroup" aria-label="Renk">
       {#each colors as c (c.value)}
         <button role="radio" aria-checked={color === c.value} aria-label={c.name} title={c.name} class={["swatch", { on: color === c.value }]}
-          style:--c={c.value} onclick={() => { color = c.value; if (tool === "eraser" || tool === "move") tool = "pen"; }}>
+          style:--c={c.value} onclick={() => pick(c.value)}>
         </button>
       {/each}
+      {#each ownColors as c (c)}
+        <button role="radio" aria-checked={color === c} aria-label="Seçilen renk {c}" title={c} class={["swatch", { on: color === c }]}
+          style:--c={c} onclick={() => pick(c)}>
+        </button>
+      {/each}
+      <label class="more" title="Başka renk">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
+        <input bind:this={colorPicker} type="color" value={color.length === 7 ? color : "#000000"} onchange={pickOwn} aria-label="Başka renk" />
+      </label>
     </div>
 
     <div class="group" role="radiogroup" aria-label="Kalınlık">
@@ -542,9 +622,6 @@
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 7h4V3M18.5 7A8 8 0 1 0 20 13" /></svg>
       </button>
     </div>
-    {#if box}
-      <button onclick={() => act(() => board.remove(box))}>Resmi sil</button>
-    {/if}
     <button onclick={clearPage} disabled={view.items.length === 0}>Sayfayı temizle</button>
 
     <span class="gap"></span>
@@ -559,19 +636,36 @@
     <div class={["paper", tool, { sharing }]} style:--zoom={zoom}>
       <canvas bind:this={canvas} width={boardWidth} height={boardHeight} aria-label="Beyaz tahta, sayfa {view.page}"
         onpointerdown={down} onpointermove={move} onpointerup={up} onpointercancel={up}></canvas>
-      {#if box && tool === "move"}
+      {#if box && area && tool === "move"}
         <div class="selection"
-          style:left="{(box.x / boardWidth) * 100}%" style:top="{(box.y / boardHeight) * 100}%"
-          style:width="{(box.w / boardWidth) * 100}%" style:height="{(box.h / boardHeight) * 100}%">
-          <button class="handle" aria-label="Resmin boyutu: sağ ok büyütür, sol ok küçültür" title="Sürükleyerek boyutlandırın"
-            onpointerdown={startResize} onkeydown={resizeKey}></button>
+          style:left="{(area.x / boardWidth) * 100}%" style:top="{(area.y / boardHeight) * 100}%"
+          style:width="{(area.w / boardWidth) * 100}%" style:height="{(area.h / boardHeight) * 100}%"
+          style:rotate="{box.kind === 'text' ? (box.angle ?? 0) : 0}deg">
+          {#if box.kind !== "stroke"}
+            <button class="handle" aria-label="{box.kind === 'text' ? 'Yazının' : 'Resmin'} boyutu: sağ ok büyütür, sol ok küçültür"
+              title="Sürükleyerek boyutlandırın" onpointerdown={(e) => startHandle(e, "resize")} onkeydown={resizeKey}></button>
+          {/if}
+          {#if box.kind === "text"}
+            <button class="turn" aria-label="Yazıyı döndür: sağ ok saat yönünde, sol ok ters yönde 15 derece"
+              title="Sürükleyerek döndürün; Shift ile 15 derecelik adımlarla" onpointerdown={(e) => startHandle(e, "rotate")} onkeydown={rotateKey}></button>
+          {/if}
+        </div>
+        <div class="selbar" role="group" aria-label="Seçilen"
+          style:left="{((outer?.left ?? 0) / boardWidth) * 100}%" style:top="{((outer?.bottom ?? 0) / boardHeight) * 100}%">
+          {#if box.kind === "text"}
+            <button onclick={() => grow(1 / 1.2)} disabled={box.size <= 12} aria-label="Yazıyı küçült" title="Yazıyı küçült">A−</button>
+            <button onclick={() => grow(1.2)} disabled={box.size >= 400} aria-label="Yazıyı büyüt" title="Yazıyı büyüt">A+</button>
+            <button onclick={() => box?.kind === "text" && change(rotated(box, 0))} disabled={!box.angle}
+              aria-label="Döndürmeyi sıfırla" title="Döndürmeyi sıfırla">0°</button>
+          {/if}
+          <button onclick={() => act(() => board.remove(box))}>Sil</button>
         </div>
       {/if}
       {#if editing}
         <textarea bind:this={editor} bind:value={editing.text} class="editor" aria-label="Tahtaya yazı"
           rows={Math.max(1, editing.text.split("\n").length)}
           style:left="{(editing.x / boardWidth) * 100}%" style:top="{(editing.y / boardHeight) * 100}%"
-          style:--size={editing.size / boardWidth} style:color={editing.color}
+          style:--size={editing.size / boardWidth} style:color={editing.color} style:rotate="{editing.angle}deg"
           onkeydown={editorKey} onblur={finishText}></textarea>
       {/if}
       {#if sharing}<p class="on-air">Öğrenciler bu sayfayı görüyor</p>{/if}
@@ -688,7 +782,46 @@
     overflow: hidden;
     white-space: pre;
   }
-  .selection { position: absolute; outline: 2px dashed var(--board); pointer-events: none; }
+  .selection { position: absolute; outline: 2px dashed var(--board); outline-offset: 3px; pointer-events: none; }
+  .turn {
+    position: absolute;
+    padding: 0;
+    left: calc(50% - 9px);
+    top: -36px;
+    width: 18px;
+    height: 18px;
+    border: 2px solid #fff;
+    border-radius: 50%;
+    background: var(--board);
+    cursor: grab;
+    pointer-events: auto;
+  }
+  .turn::after { content: ""; position: absolute; left: 6px; top: 16px; width: 2px; height: 14px; background: var(--board); }
+  .selbar {
+    position: absolute;
+    z-index: 1;
+    display: flex;
+    gap: 0.25rem;
+    margin-top: 14px;
+    padding: 0.25rem;
+    border-radius: 6px;
+    background: var(--board-deep);
+    box-shadow: 0 2px 8px rgb(24 35 31 / 0.3);
+  }
+  .selbar button { padding: 0.2rem 0.6rem; border-color: rgb(255 255 255 / 0.35); background: transparent; color: #fff; font-weight: 650; white-space: nowrap; }
+  .selbar button:hover:not(:disabled) { border-color: #fff; }
+  .more {
+    position: relative;
+    display: grid;
+    place-items: center;
+    width: 1.9rem;
+    height: 1.9rem;
+    border-radius: 50%;
+    border: 2px dashed rgb(255 255 255 / 0.6);
+    cursor: pointer;
+  }
+  .more:hover, .more:focus-within { border-color: #fff; }
+  .more input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
   .handle {
     position: absolute;
     padding: 0;
