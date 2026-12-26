@@ -1,5 +1,13 @@
 # Tahtada seçim, yazı boyutu ve döndürme, renk seçici; söz isteme ve sohbet
 
+## Yapılan hali (aşağıdakinden önceliklidir)
+
+- Seçilen öğenin düğmeleri (A−, A+, 0°, Sil) araç çubuğunda değil, öğenin hemen altındaki küçük çubuktadır; araç çubuğu iki satıra inmesin diye.
+- **Özel mesajlar yeni bağlantıya yeniden gönderilmez.** Öğrencinin bildirdiği kullanıcı adı kimlik değildir; aynı bilgisayara oturan başkası öncekinin özel konuşmasını almamalı. Özel konuşmayı yalnızca öğretmen saklar; bağlı olmayan öğrenciye özel mesaj yazılamaz ("Bu öğrenci şu an bağlı değil."). Bu yüzden "öğretmen sohbeti kapalıyken de yazabilir" kalır ama "bağlanana kendi özel sohbetinin son 50 mesajı gider" yoktur.
+- Bağlanana sınıf sohbetinin son 40 mesajı `ChatPost.Past` ile gider (pencere açmaz, okunmamış saymaz).
+- `ChatPost.Teacher` öğretmenin mesajını açıkça işaretler; öğrenci mesajının adı hiçbir zaman boş değildir (ad bulunamazsa "Öğrenci"). Kaldırılmış ya da yerine yenisi bağlanmış oturumun son mesajı atılır.
+- Öğretmenin üç anahtarı sohbet panelindedir ("söz isteyebilir", "öğretmene yazabilir", "sınıfa yazabilir"); panel ızgara görünümündedir, tahta açıkken görünmez.
+
 ## Amaç
 
 Öğretmen tahtayı derste daha rahat kullansın. Sesli soru soramayan öğrencinin de bir yolu olsun: el kaldırarak söz istesin, öğretmene yazsın, sınıfla konuşsun. Bunların hepsini öğretmen açıp kapatır.

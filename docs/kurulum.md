@@ -57,7 +57,7 @@ Gönderim, ekran yayınıyla aynı ağı kullanır; büyük bir dosya giderken y
 
 ## Beyaz tahta
 
-Öğretmen programında **Beyaz tahta**ya basın. Üstteki çubukta kalem, fosforlu kalem, silgi, yazı ve taşıma araçları, altı renk ve üç kalınlık vardır. **Yazı** aracıyla tahtaya tıklayıp yazın; Enter yazıyı koyar, Shift+Enter yeni satıra geçer, Esc vazgeçer. Yazının boyu seçili kalınlığa göredir; var olan bir yazıya yazı aracıyla tıklayınca düzeltebilirsiniz. **Resim ekle** ile bilgisayardan bir resim (PNG, JPEG, GIF, WebP, BMP) koyabilirsiniz. **Taşı** aracıyla bir çizgiyi ya da resmi sürükleyin; resmi köşesindeki kareyle büyütüp küçültün. **Sayfayı temizle** ve **Sayfayı sil** onay sormaz; birkaç saniye çıkan **Geri al** ile sayfa geri gelir.
+Öğretmen programında **Beyaz tahta**ya basın. Üstteki çubukta kalem, fosforlu kalem, silgi, yazı ve taşıma araçları, altı renk ve üç kalınlık vardır. **Yazı** aracıyla tahtaya tıklayıp yazın; Enter yazıyı koyar, Shift+Enter yeni satıra geçer, Esc vazgeçer. Yazının boyu seçili kalınlığa göredir; var olan bir yazıya yazı aracıyla tıklayınca düzeltebilirsiniz. **Resim ekle** ile bilgisayardan bir resim (PNG, JPEG, GIF, WebP, BMP) koyabilirsiniz. **Taşı** aracıyla bir yazıya, çizgiye ya da resme tıklayınca kesik çizgili bir çerçeveyle seçilir; sürükleyerek taşıyın, altında çıkan **Sil** ile ya da Delete tuşuyla silin. Resmi ve yazıyı köşesindeki kareyle büyütüp küçültün. Seçili yazının altında **A−** ve **A+** yazıyı küçültüp büyütür; üstündeki yuvarlak tutamacı çevirerek yazıyı döndürün (Shift basılıyken 15 derecelik adımlarla döner, tutamaç seçiliyken sol ve sağ ok da döndürür). **0°** yazıyı düzeltir. Renklerin sonundaki **+** istediğiniz rengi seçtirir; seçtiğiniz son dört renk hazır renklerin yanında durur. Seçili bir yazı varken bir renge basmak yazının rengini değiştirir. **Sayfayı temizle** ve **Sayfayı sil** onay sormaz; birkaç saniye çıkan **Geri al** ile sayfa geri gelir.
 
 Ctrl ile fare tekerleği, dokunmatik yüzeyde iki parmağı açıp kapamak ya da alttaki **−** ve **+** düğmeleri tahtayı yalnızca sizin ekranınızda yakınlaştırır; öğrenciler her zaman bütün sayfayı görür. Yüzdeye basmak ya da Ctrl+0 tahtayı pencereye sığdırır.
 
@@ -76,6 +76,16 @@ Ders sürerken bir öğrencinin kartına basıp ekranını büyütün ve **Sın�
 **Göstermeyi bitir** (büyütülmüş ekranda ya da üstteki şeritte) gösterimi kaldırır. Dersi bitirmek, ekran yayını ya da tahta başlatmak, başka bir öğrenciyi göstermek veya öğrencinin bağlantısının kopması da kaldırır. Başlangıcı ve bitişi kayıt dosyasına yazılır; kayıt yazılamazsa gösterim başlamaz.
 
 Görüntü, öğrencinin öğretmene gönderdiği büyütülmüş görüntüdür; öğrenciler birbirine bağlanmaz.
+
+## Söz isteme ve sohbet
+
+Öğretmen programında **Sohbet**e basınca sağda bir panel açılır. Üstteki üç kutu öğrencilerin ne yapabileceğini belirler: **söz isteyebilir**, **öğretmene yazabilir**, **sınıfa yazabilir**. Program her açıldığında üçü de kapalıdır. Kapalı olan şey öğrencinin menüsünde soluk görünür.
+
+Öğrenci, sağ alttaki Sınıf simgesinin menüsünde **Söz istiyorum**u işaretler ya da sohbet penceresindeki **Söz iste**ye basar. Kartında "Söz istiyor" çıkar, panelde de söz isteyenler sırasıyla listelenir. **Söz ver** isteği kaldırır. Öğrenci isteğini geri alabilir; ders bitince, bağlantı kopunca ya da söz istemeyi kapattığınızda bütün istekler düşer.
+
+Menüdeki **Sohbet** öğrencinin sohbet penceresini açar. İki sekmesi vardır: **Öğretmen** (yalnızca siz görürsünüz) ve **Sınıf** (bütün bağlı öğrenciler görür). Sınıf mesajları önce size gelir, siz herkese iletirsiniz; mesajın üstündeki ad, sizin karta verdiğiniz addır. Panelin **Sınıf** sekmesinde siz de sınıfa yazarsınız; bir mesajın üstüne gelince çıkan **Sil** onu herkesin penceresinden kaldırır. **Öğrenciler** sekmesinde bir öğrenciye tıklayınca onunla olan özel sohbet açılır; yeni mesajlar kartta ve sekmede sayı olarak görünür. Size özel yazdığınızda öğrencinin penceresi kendiliğinden açılır.
+
+Bir mesaj en çok 500 karakterdir; bir öğrenci iki saniyede bir mesaj gönderebilir. Mesajlar diske yazılmaz, program kapanınca silinir. Sonradan bağlanan öğrenci sınıf sohbetinin son 40 mesajını görür. Özel mesajlar ise yalnızca o bağlantı sürerken öğrencinin penceresinde durur: yeniden bağlanınca gelmez, çünkü o bilgisayarda artık başka biri oturuyor olabilir. Siz özel konuşmanın tamamını görmeye devam edersiniz; bağlı olmayan öğrenciye özel mesaj yazılamaz.
 
 ## Sessiz kurulum
 
@@ -201,6 +211,7 @@ Bütün laboratuvarda aynı sorun çıkıyorsa okulun BT yöneticisi kendi karar
 
 ## Bilmeniz gerekenler
 
+- Bu sürümün öğretmen ve öğrenci programları birbirinin eski sürümüyle ders yapamaz (protokol 9): öğretmen yeni sürüme geçince eski öğrenciler yalnızca güncellenebilir.
 - Öğretmen bilgisayarında üç bağlantı noktası, yalnızca aynı alt ağdan gelen bağlantılara açılır: UDP 47600, TCP 47601 ve TCP 47602. Öğrenci bilgisayarında hiçbir bağlantı noktası açılmaz.
 - Laboratuvarda Windows'un **Kullanıcı değiştir** özelliğini kullanmayın, oturumu kapatın. Açık bırakılan ilk oturum, ikinci kullanıcının ekranının izlenmesini engelleyebilir.
 - İzleme veya kontrol sırasında öğrencinin ekranında kapatılamayan bir uyarı görünür. Kontrol sırasında öğrencinin fare imleci kırmızı olur; kontrol bitince eski haline döner.
