@@ -122,3 +122,29 @@ func TestChat(t *testing.T) {
 		t.Fatal("sent to a closed class")
 	}
 }
+
+// Another person logged in at the same computer does not get the private
+// messages of the one before.
+func TestPrivateChatStaysWithItsUser(t *testing.T) {
+	l := newLab(t)
+	a := l.pupil("Ayşe")
+	l.pair(a)
+	l.run(a)
+	l.status("Ayşe", teacher.StatusOnline)
+	id := l.device("Ayşe").ID
+	l.ok(l.svc.SendPrivateChat(id, "Yarın sınav var"))
+	eventually(t, "private", func() bool { return len(a.chat().Private) == 1 })
+
+	a.stop()
+	eventually(t, "gone", func() bool { return l.device("Ayşe").Status == teacher.StatusOffline })
+	a.name = "Mehmet"
+	l.run(a)
+	eventually(t, "back", func() bool { return a.chat().Connected })
+	time.Sleep(300 * time.Millisecond)
+	if got := a.chat().Private; len(got) != 0 {
+		t.Fatalf("Mehmet sees %v", texts(got))
+	}
+	if msgs, _ := l.svc.PrivateChat(id); len(msgs) != 0 {
+		t.Fatalf("kept %v", msgs)
+	}
+}

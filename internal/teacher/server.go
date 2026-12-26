@@ -178,6 +178,7 @@ type session struct {
 	control   Control
 
 	version string // of the program on the student computer
+	user    string // logged in there, as the student said in Hello
 
 	pictures *stream.Latest[[]byte] // of the broadcast
 	showing  bool                   // the broadcast is on this screen
@@ -309,7 +310,7 @@ func (s *Server) serve(ctx context.Context, c *transport.Conn, cs *tls.Connectio
 		return
 	}
 
-	sess, ctx, ok := s.register(ctx, peer, c)
+	sess, ctx, ok := s.register(ctx, peer, c, hello.Hostname)
 	if !ok {
 		return
 	}
@@ -378,10 +379,10 @@ func (s *Server) serve(ctx context.Context, c *transport.Conn, cs *tls.Connectio
 }
 
 // register makes c the only connection of its device.
-func (s *Server) register(ctx context.Context, peer identity.VerifiedPeer, c *transport.Conn) (*session, context.Context, bool) {
+func (s *Server) register(ctx context.Context, peer identity.VerifiedPeer, c *transport.Conn, user string) (*session, context.Context, bool) {
 	ctx, cancel := context.WithCancel(ctx)
 	stop := context.AfterFunc(s.ctx, cancel)
-	sess := &session{fp: peer.Fingerprint, conn: c, ctx: ctx, out: make(chan protocol.Message, 128), done: ctx.Done(), control: ControlOff, welcomed: make(chan struct{}),
+	sess := &session{fp: peer.Fingerprint, conn: c, ctx: ctx, out: make(chan protocol.Message, 128), done: ctx.Done(), control: ControlOff, welcomed: make(chan struct{}), user: user,
 		pictures: stream.NewLatest[[]byte](),
 		cancel:   func() { stop(); cancel() }}
 

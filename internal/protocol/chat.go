@@ -44,14 +44,16 @@ type (
 		Text string `json:"text"`
 	}
 	// ChatPost is one message to show. From is the sender's name as the
-	// teacher knows it, empty for the teacher; Mine marks the student's own.
+	// teacher knows it; Teacher marks the teacher's own, which has no name,
+	// and Mine the student's own.
 	ChatPost struct {
-		ID   uint32 `json:"id"`
-		Room string `json:"room"`
-		From string `json:"from,omitempty"`
-		Mine bool   `json:"mine,omitempty"`
-		Text string `json:"text"`
-		At   int64  `json:"at"` // Unix milliseconds of the teacher's clock
+		ID      uint32 `json:"id"`
+		Room    string `json:"room"`
+		From    string `json:"from,omitempty"`
+		Teacher bool   `json:"teacher,omitempty"`
+		Mine    bool   `json:"mine,omitempty"`
+		Text    string `json:"text"`
+		At      int64  `json:"at"` // Unix milliseconds of the teacher's clock
 		// Past marks what was said before the student connected.
 		Past bool `json:"past,omitempty"`
 	}
@@ -80,7 +82,8 @@ func (m ChatSend) Validate() error {
 }
 func (m ChatPost) Validate() error {
 	return errors.Join(check(m.ID > 0, "id"), check(m.Room == RoomPrivate || m.Room == RoomClass, "room"),
-		check(m.From == "" || ValidName(m.From), "from"), check(ValidChat(m.Text), "text"), check(m.At > 0, "at"))
+		check(m.Teacher == (m.From == "") && !(m.Teacher && m.Mine) && (m.From == "" || ValidName(m.From)), "from"),
+		check(ValidChat(m.Text), "text"), check(m.At > 0, "at"))
 }
 func (m ChatDelete) Validate() error { return check(m.ID > 0, "id") }
 func (m ChatRefused) Validate() error {

@@ -53,13 +53,16 @@ type chatState struct {
 	class    []ChatEntry
 	private  map[identity.Fingerprint][]ChatEntry
 	unread   map[identity.Fingerprint]int
-	hands    []identity.Fingerprint
-	last     map[identity.Fingerprint]time.Time
+	// users is who was logged in at the computer when its private chat
+	// was written: another person there does not get it.
+	users map[identity.Fingerprint]string
+	hands []identity.Fingerprint
+	last  map[identity.Fingerprint]time.Time
 }
 
 func newChatState() chatState {
 	return chatState{private: map[identity.Fingerprint][]ChatEntry{}, unread: map[identity.Fingerprint]int{},
-		last: map[identity.Fingerprint]time.Time{}}
+		last: map[identity.Fingerprint]time.Time{}, users: map[identity.Fingerprint]string{}}
 }
 
 func (s *Server) chatGap() time.Duration {
@@ -78,8 +81,9 @@ func (s *Server) newEntry(from identity.Fingerprint, text string) ChatEntry {
 		e.Teacher = true
 	} else {
 		e.FromID = from.String()
+		e.From = "Öğrenci" // never empty: that would be the teacher
 		if d, ok := s.store.Get(from); ok {
-			e.From = protocol.CleanName(d.Name, "Öğrenci")
+			e.From = protocol.CleanName(d.Name, e.From)
 		}
 	}
 	return e
@@ -95,7 +99,8 @@ func kept(list []ChatEntry, e ChatEntry) []ChatEntry {
 
 // post is e as sess sees it.
 func post(e ChatEntry, room string, sess *session) protocol.ChatPost {
-	return protocol.ChatPost{ID: e.ID, Room: room, From: e.From, Mine: e.FromID == sess.fp.String(), Text: e.Text, At: e.At}
+	return protocol.ChatPost{ID: e.ID, Room: room, From: e.From, Teacher: e.Teacher, Mine: !e.Teacher && e.FromID == sess.fp.String(),
+		Text: e.Text, At: e.At}
 }
 
 func (s *Server) chatSettings() protocol.ChatSettings {
@@ -105,6 +110,9 @@ func (s *Server) chatSettings() protocol.ChatSettings {
 
 // greetChat tells a student that connects what is allowed and what was said.
 func (s *Server) greetChat(sess *session) {
+	if u, ok := s.chat.users[sess.fp]; ok && u != sess.user {
+		s.forgetPrivate(sess.fp) // someone else sits there now
+	}
 	s.queue(sess, s.chatSettings())
 	for _, e := range lastOf(s.chat.class) {
 		m := post(e, protocol.RoomClass, sess)
@@ -141,9 +149,14 @@ func (s *Server) dropHands() {
 	}
 }
 
+// current tells whether sess is still the connection of its device; one
+// that was removed or replaced may still deliver a last message.
+func (s *Server) current(sess *session) bool { return s.sessions[sess.fp] == sess }
+
 func (s *Server) onHandRaise(sess *session, m protocol.HandRaise) {
 	s.mu.Lock()
 	switch {
+	case !s.current(sess):
 	case !m.Up:
 		s.dropHand(sess.fp, false)
 	case !s.chat.settings.Hand:
@@ -159,6 +172,9 @@ func (s *Server) onChatSend(sess *session, m protocol.ChatSend) {
 	s.mu.Lock()
 	defer s.cfg.OnChange()
 	defer s.mu.Unlock()
+	if !s.current(sess) {
+		return
+	}
 	open := (m.To == protocol.ChatToTeacher && s.chat.settings.Private) || (m.To == protocol.ChatToClass && s.chat.settings.Class)
 	if !open {
 		s.queue(sess, protocol.ChatRefused{Reason: protocol.RefusedClosed})
@@ -179,6 +195,7 @@ func (s *Server) onChatSend(sess *session, m protocol.ChatSend) {
 		return
 	}
 	s.chat.private[sess.fp] = kept(s.chat.private[sess.fp], e)
+	s.chat.users[sess.fp] = sess.user
 	s.chat.unread[sess.fp]++
 	s.queue(sess, post(e, protocol.RoomPrivate, sess))
 }
@@ -245,7 +262,11 @@ func (s *Server) SendPrivateChat(fp identity.Fingerprint, text string) error {
 	e := s.newEntry(identity.Fingerprint{}, text)
 	s.chat.private[fp] = kept(s.chat.private[fp], e)
 	if sess := s.sessions[fp]; sess != nil {
+		s.chat.users[fp] = sess.user
 		s.queue(sess, post(e, protocol.RoomPrivate, sess))
+	} else if _, ok := s.chat.users[fp]; !ok {
+		d, _ := s.store.Get(fp)
+		s.chat.users[fp] = d.Hostname // the last one seen there
 	}
 	s.mu.Unlock()
 	s.cfg.OnChange()
@@ -290,10 +311,15 @@ func (s *Server) LowerHand(fp identity.Fingerprint) {
 	s.cfg.OnChange()
 }
 
+func (s *Server) forgetPrivate(fp identity.Fingerprint) {
+	delete(s.chat.private, fp)
+	delete(s.chat.unread, fp)
+	delete(s.chat.users, fp)
+}
+
 // forgetChat drops what is kept of a removed device.
 func (s *Server) forgetChat(fp identity.Fingerprint) {
 	s.dropHand(fp, false)
-	delete(s.chat.private, fp)
-	delete(s.chat.unread, fp)
+	s.forgetPrivate(fp)
 	delete(s.chat.last, fp)
 }

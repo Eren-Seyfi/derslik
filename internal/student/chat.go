@@ -150,7 +150,7 @@ func (c *Chat) take(m protocol.Message) bool {
 	case protocol.HandDown:
 		c.change(func(s *ChatState) { s.HandUp = false })
 	case protocol.ChatPost:
-		msg := ChatMessage{ID: m.ID, From: m.From, Teacher: m.From == "" && !m.Mine, Mine: m.Mine, Text: m.Text, At: m.At}
+		msg := ChatMessage{ID: m.ID, From: m.From, Teacher: m.Teacher, Mine: m.Mine, Text: m.Text, At: m.At}
 		c.change(func(s *ChatState) {
 			if m.Room == protocol.RoomPrivate {
 				s.Private = keep(s.Private, msg)

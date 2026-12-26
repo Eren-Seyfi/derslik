@@ -10,7 +10,8 @@ import (
 func TestChatMessagesTravelOneWay(t *testing.T) {
 	student := []Message{HandRaise{Up: true}, ChatSend{To: ChatToTeacher, Text: "Soru sorabilir miyim?"}, ChatSend{To: ChatToClass, Text: "Merhaba"}}
 	teacher := []Message{ChatSettings{Hand: true, Class: true}, HandDown{},
-		ChatPost{ID: 1, Room: RoomClass, From: "Ayşe Yılmaz", Text: "Merhaba", At: 1}, ChatPost{ID: 2, Room: RoomPrivate, Mine: true, Text: "Tamam", At: 2},
+		ChatPost{ID: 1, Room: RoomClass, From: "Ayşe Yılmaz", Text: "Merhaba", At: 1}, ChatPost{ID: 2, Room: RoomPrivate, From: "Ayşe Yılmaz", Mine: true, Text: "Tamam", At: 2},
+		ChatPost{ID: 3, Room: RoomPrivate, Teacher: true, Text: "Peki", At: 3},
 		ChatDelete{ID: 1}, ChatRefused{Reason: RefusedSlow}}
 	for _, c := range []struct {
 		msgs     []Message
@@ -48,7 +49,9 @@ func TestChatTextIsChecked(t *testing.T) {
 	}
 	bad := []Message{ChatSend{To: "all", Text: "x"}, ChatSend{To: ChatToClass, Text: " x"},
 		ChatPost{ID: 0, Room: RoomClass, Text: "x", At: 1}, ChatPost{ID: 1, Room: "x", Text: "x", At: 1},
-		ChatPost{ID: 1, Room: RoomClass, From: "a\nb", Text: "x", At: 1}, ChatPost{ID: 1, Room: RoomClass, Text: "x"},
+		ChatPost{ID: 1, Room: RoomClass, From: "a\nb", Text: "x", At: 1}, ChatPost{ID: 1, Room: RoomClass, From: "A", Text: "x"},
+		ChatPost{ID: 1, Room: RoomClass, Text: "nameless but not the teacher", At: 1},
+		ChatPost{ID: 1, Room: RoomClass, From: "A", Teacher: true, Text: "x", At: 1},
 		ChatDelete{}, ChatRefused{Reason: "x"}}
 	for _, m := range bad {
 		if m.Validate() == nil {
