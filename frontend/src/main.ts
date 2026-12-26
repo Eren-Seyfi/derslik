@@ -10,6 +10,7 @@ const views: Record<string, () => Promise<{ default: Component }>> = {
   lock: () => import("./student/Lock.svelte"),
   files: () => import("./student/Files.svelte"),
   info: () => import("./student/Info.svelte"),
+  chat: () => import("./student/Chat.svelte"),
 };
 
 const load = views[new URLSearchParams(location.search).get("view") ?? ""];

@@ -3,6 +3,7 @@ package shell
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io/fs"
 	"slices"
 	"sync"
@@ -35,6 +36,7 @@ func runStudent(assets fs.FS, icon, trayIcon []byte, opts config.Options) error 
 	lockPage := &LockPage{}
 	files := &FilesPage{}
 	cast := &BroadcastPage{}
+	chat := &ChatPage{}
 	o := baseOptions(assets, icon, opts, "student", log, cast.serve)
 	store := student.Store{Dir: opts.StudentDir()}
 	info := &InfoPage{store: store}
@@ -47,7 +49,7 @@ func runStudent(assets fs.FS, icon, trayIcon []byte, opts config.Options) error 
 	pair := student.NewPairMode(store, studentName(), student.DefaultNetwork(), log, savePairing(store), func() { window.show() })
 	pair.Prepare = func() error { return runElevated("--prepare") }
 	o.Services = []application.Service{application.NewService(page), application.NewService(cast), application.NewService(pair),
-		application.NewService(lockPage), application.NewService(files), application.NewService(info)}
+		application.NewService(lockPage), application.NewService(files), application.NewService(info), application.NewService(chat)}
 	// Starting the program again is how to get its window back. The scheduled
 	// task does so as well, but only to bring back a program that was closed.
 	o.SingleInstance.OnSecondInstanceLaunch = func(d application.SecondInstanceData) {
@@ -68,6 +70,9 @@ func runStudent(assets fs.FS, icon, trayIcon []byte, opts config.Options) error 
 	status := menu.Add(trayText[student.StatusSearching]).SetEnabled(false)
 	// Only a question to the teacher, who decides whether the class sees it.
 	ask := menu.AddCheckbox("Ekranımı sınıfa göstermek istiyorum", false).SetEnabled(false)
+	// The teacher opens these; until then they are greyed out.
+	hand := menu.AddCheckbox("Söz istiyorum", false).SetEnabled(false)
+	talk := menu.Add("Sohbet").SetEnabled(false).OnClick(func(*application.Context) { chat.show() })
 	menu.Add("Öğretmenle eşleştir").OnClick(func(*application.Context) { window.invite() })
 	menu.Add("Bilgi").OnClick(func(*application.Context) { info.show() })
 	if config.Development() {
@@ -90,6 +95,21 @@ func runStudent(assets fs.FS, icon, trayIcon []byte, opts config.Options) error 
 	agent.OnUpdate = info.noteUpdate
 	info.request = agent.RequestUpdate
 	ask.OnClick(func(c *application.Context) { agent.AskToPresent(c.IsChecked()) })
+	chat.open(app, agent.Chat)
+	hand.OnClick(func(c *application.Context) { agent.RaiseHand(c.IsChecked()) })
+	agent.Chat.OnPrivate = func() { chat.show() } // the teacher wrote to this student
+	agent.Chat.OnChange = func(s student.ChatState) {
+		chat.changed(s)
+		hand.SetEnabled(s.Connected && s.Settings.Hand)
+		hand.SetChecked(s.HandUp)
+		talk.SetEnabled(s.Connected)
+		if s.Unread > 0 {
+			talk.SetLabel(fmt.Sprintf("Sohbet (%d yeni)", s.Unread))
+		} else {
+			talk.SetLabel("Sohbet")
+		}
+		menu.Update()
+	}
 	agent.OnPresent = func(on bool) {
 		if on { // the teacher answered
 			ask.SetChecked(false)
