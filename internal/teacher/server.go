@@ -575,6 +575,7 @@ func (s *Server) StartLesson() error {
 		return fmt.Errorf("İzleme kaydı yazılamadığı için ders başlatılmadı. (%w)", err)
 	}
 	s.lesson = time.Now()
+	s.chat.class = nil // nor what was said between lessons
 	for _, sess := range s.sessions {
 		s.askWatch(sess)
 	}

@@ -75,7 +75,12 @@
   <ol class="messages" bind:this={list} aria-live="polite">
     {#each shown as m (m.id)}
       <li class={{ mine: m.mine, teacher: m.teacher }}>
-        <p class="meta"><b>{m.mine ? "Siz" : m.teacher ? "Öğretmen" : m.from}</b> <time>{time(m.at)}</time></p>
+        <!-- The teacher's badge is drawn, not written: no student name can look like it. -->
+        <p class="meta">
+          {#if m.teacher}<span class="badge"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9l9-5 9 5-9 5Z" /><path d="M7 11.5V16c3 2 7 2 10 0v-4.5" /></svg>Öğretmen</span>
+          {:else}<b>{m.mine ? "Siz" : m.from}</b>{/if}
+          <time>{time(m.at)}</time>
+        </p>
         <p class="text">{m.text}</p>
       </li>
     {:else}
@@ -116,6 +121,8 @@
   .messages li.empty { max-width: none; background: none; color: var(--ink-soft); font-size: 0.9rem; }
   .meta { margin: 0; font-size: 0.75rem; color: var(--ink-soft); }
   .meta b { color: var(--ink); }
+  .badge { display: inline-flex; align-items: center; gap: 0.25rem; padding: 0 0.4rem; border-radius: 999px; background: #1f5fbf; color: #fff; font-weight: 700; }
+  .badge svg { width: 0.85rem; fill: none; stroke: currentColor; stroke-width: 2; stroke-linejoin: round; }
   .text { margin: 0.1rem 0 0; overflow-wrap: anywhere; }
   form { padding: 0.6rem 0.9rem 0.8rem; border-top: 1px solid var(--line); }
   form div { display: flex; gap: 0.4rem; }
