@@ -19,11 +19,15 @@ type BoardFile string
 const (
 	BoardFileBoard   BoardFile = "board"   // every page, to open again
 	BoardFilePicture BoardFile = "picture" // the open page as a PNG
+	// BoardFilePictures is a folder for every page as a PNG.
+	BoardFilePictures BoardFile = "pictures"
+	BoardFilePDF      BoardFile = "pdf" // every page in one PDF
 )
 
 const (
 	boardExt   = ".siniftahta"
 	pictureExt = ".png"
+	pdfExt     = ".pdf"
 	// maxBoardFile holds a few hundred pages with photographs.
 	maxBoardFile = 128 << 20
 )
@@ -45,13 +49,22 @@ func (s *Service) SaveBoard(content string) (bool, error) {
 
 // SaveBoardPicture asks where to save the open page as a picture.
 func (s *Service) SaveBoardPicture(data []byte) (bool, error) {
-	if len(data) > maxBoardPNG {
-		return false, errBoardPicture
-	}
-	if _, err := png.DecodeConfig(bytes.NewReader(data)); err != nil {
-		return false, errBoardPicture
+	if err := checkBoardPicture(data); err != nil {
+		return false, err
 	}
 	return s.saveBoardFile(BoardFilePicture, pictureExt, data)
+}
+
+// checkBoardPicture lets only a PNG of sensible size be saved.
+func checkBoardPicture(data []byte) error {
+	if len(data) > maxBoardPNG {
+		return errBoardPicture
+	}
+	cfg, err := png.DecodeConfig(bytes.NewReader(data))
+	if err != nil || cfg.Width > maxBoardSide || cfg.Height > maxBoardSide {
+		return errBoardPicture
+	}
+	return nil
 }
 
 func (s *Service) saveBoardFile(kind BoardFile, ext string, data []byte) (bool, error) {

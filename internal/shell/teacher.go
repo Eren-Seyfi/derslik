@@ -43,11 +43,23 @@ func pickBackup(app *application.App, window application.Window, save bool, name
 	return path, err
 }
 
-// pickBoard asks where to save the whiteboard, or which saved one to open.
+// pickBoard asks where to save the whiteboard, or which saved one to open;
+// for every page as a picture it asks for a folder.
 func pickBoard(app *application.App, window application.Window, save bool, kind teacher.BoardFile, name string) (string, error) {
+	if kind == teacher.BoardFilePictures {
+		path, err := app.Dialog.OpenFile().SetTitle("Sayfaların kaydedileceği klasörü seçin").CanChooseDirectories(true).CanChooseFiles(false).
+			AttachToWindow(window).PromptForSingleSelection()
+		if err != nil && strings.Contains(err.Error(), "cancelled") {
+			return "", nil
+		}
+		return path, err
+	}
 	filter, pattern := "Sınıf tahtası", "*.siniftahta"
-	if kind == teacher.BoardFilePicture {
+	switch kind {
+	case teacher.BoardFilePicture:
 		filter, pattern = "PNG resmi", "*.png"
+	case teacher.BoardFilePDF:
+		filter, pattern = "PDF belgesi", "*.pdf"
 	}
 	var path string
 	var err error

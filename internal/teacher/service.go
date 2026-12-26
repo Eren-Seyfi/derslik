@@ -59,6 +59,9 @@ type Service struct {
 	mu     sync.Mutex
 	server *Server
 
+	emu    sync.Mutex   // guards export
+	export *boardExport // see boardexport.go
+
 	ctx    context.Context // ends with Close
 	cancel context.CancelFunc
 	omu    sync.Mutex // guards online

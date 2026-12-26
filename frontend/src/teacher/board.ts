@@ -301,6 +301,11 @@ export function toBoard(box: { left: number; top: number; width: number; height:
 }
 
 /** Draws a page. Pictures not yet loaded are skipped; loading them redraws. */
+/** The pictures a page shows, each once, so they can be loaded before it is drawn. */
+export function pictureSources(items: readonly Item[]): string[] {
+  return [...new Set(items.flatMap((it) => (it.kind === "picture" ? [it.src] : [])))];
+}
+
 export function render(
   ctx: CanvasRenderingContext2D,
   items: readonly Item[],

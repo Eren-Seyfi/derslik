@@ -1,9 +1,10 @@
 <script lang="ts">
   import { onMount, tick } from "svelte";
-  import { Service } from "../../bindings/derslik/internal/teacher";
+  import { BoardFile, Service } from "../../bindings/derslik/internal/teacher";
+  import Dialog from "../shared/Dialog.svelte";
   import { messageOf } from "../shared/errors";
   import {
-    board, boardHeight, boardWidth, layoutText, lineHeight, moved, pen, placePicture, readBoardFile, render, textFont,
+    board, boardHeight, boardWidth, layoutText, lineHeight, moved, pen, pictureSources, placePicture, readBoardFile, render, textFont,
     toBoard, writeBoardFile, type Item, type Picture, type Stroke, type Text, type Tool,
   } from "./board";
 
@@ -153,9 +154,9 @@
     sending = false;
   }
 
-  function picture(): Promise<string> {
+  function picture(from: HTMLCanvasElement = canvas): Promise<string> {
     return new Promise((resolve, reject) => {
-      canvas.toBlob((blob) => {
+      from.toBlob((blob) => {
         if (!blob) return reject(new Error("Tahta resme dönüştürülemedi."));
         const reader = new FileReader();
         reader.onload = () => resolve(String(reader.result).slice(String(reader.result).indexOf(",") + 1));
@@ -354,6 +355,66 @@
     }
   }
 
+  // Every page as pictures in a folder, or all of them as one PDF. Each page is
+  // drawn off screen as the board draws it, once its pictures are loaded, and
+  // sent on its own so that a large board is never one message.
+  let exporting = $state(false);
+
+  async function exportBoard(kind: BoardFile) {
+    finishText();
+    exporting = true;
+    try {
+      const pages = board.pages.map((p) => [...p.items]);
+      const found = await Service.StartBoardExport(kind, pages.length);
+      if (!found.chosen) return;
+      if (found.existing > 0 && !(await ask(found.existing))) {
+        await Service.CancelBoardExport();
+        return;
+      }
+      const off = document.createElement("canvas");
+      off.width = boardWidth;
+      off.height = boardHeight;
+      const offCtx = off.getContext("2d")!;
+      for (const [i, items] of pages.entries()) {
+        await Promise.all(pictureSources(items).map(loaded));
+        render(offCtx, items, images);
+        await Service.AddBoardPage(i + 1, await picture(off));
+      }
+      const n = await Service.FinishBoardExport();
+      say(kind === BoardFile.BoardFilePDF ? `${n} sayfalık PDF kaydedildi` : `${n} sayfa resim olarak kaydedildi`);
+    } catch (e) {
+      error = messageOf(e);
+      void Service.CancelBoardExport();
+    } finally {
+      exporting = false;
+    }
+  }
+
+  async function loaded(src: string): Promise<void> {
+    let img = images.get(src);
+    if (!img) {
+      img = new Image();
+      img.src = src;
+      images.set(src, img);
+    }
+    await img.decode();
+  }
+
+  // Asks once before pictures already in the folder are written over.
+  let question = $state<{ existing: number; answer: (yes: boolean) => void }>();
+
+  function ask(existing: number): Promise<boolean> {
+    return new Promise((resolve) => {
+      question = {
+        existing,
+        answer: (yes) => {
+          question = undefined;
+          resolve(yes);
+        },
+      };
+    });
+  }
+
   async function openBoard() {
     finishText();
     try {
@@ -516,37 +577,56 @@
       {#if sharing}<p class="on-air">Öğrenciler bu sayfayı görüyor</p>{/if}
     </div>
   </div>
-  {#if toast}
-    <p class="toast" role="status">
-      {toast.text}
-      {#if toast.undo}<button onclick={() => act(toast!.undo!)}>Geri al</button>{/if}
-    </p>
-  {/if}
+  <div class="foot">
+    {#if toast}
+      <p class="toast" role="status">
+        {toast.text}
+        {#if toast.undo}<button onclick={() => act(toast!.undo!)}>Geri al</button>{/if}
+      </p>
+    {/if}
 
-  <nav class="pages" aria-label="Sayfalar">
-    <button onclick={() => act(() => board.go(-1))} disabled={view.atStart} aria-label="Önceki sayfa">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7" /></svg>
-    </button>
-    <span>Sayfa {view.page}</span>
-    <button onclick={() => act(() => board.go(1))} disabled={view.atEnd} aria-label="Sonraki sayfa">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7" /></svg>
-    </button>
-    <button onclick={() => act(() => board.addPage())}>Sayfa ekle</button>
-    <button onclick={removePage}>Sayfayı sil</button>
-    <span class="sep"></span>
-    <button onclick={saveBoard} title="Bütün sayfaları kaydeder (Ctrl+S)">Tahtayı kaydet</button>
-    <button onclick={openBoard} title="Kaydedilmiş bir tahtayı açar (Ctrl+O)">Tahta aç</button>
-    <button onclick={savePicture} title="Bu sayfayı PNG resmi olarak kaydeder">Resim olarak kaydet</button>
-    <span class="sep"></span>
-    <div class="zoom" role="group" aria-label="Yakınlaştırma">
-      <button onclick={() => setZoom(zoom / 1.25)} disabled={zoom <= minZoom} aria-label="Uzaklaştır" title="Uzaklaştır (Ctrl+−)">−</button>
-      <button class="level" onclick={() => setZoom(1)} title="Sığdır (Ctrl+0)">%{Math.round(zoom * 100)}</button>
-      <button onclick={() => setZoom(zoom * 1.25)} disabled={zoom >= maxZoom} aria-label="Yakınlaştır" title="Yakınlaştır (Ctrl++)">+</button>
-    </div>
-  </nav>
+    <nav class="pages" aria-label="Sayfalar">
+      <button onclick={() => act(() => board.go(-1))} disabled={view.atStart} aria-label="Önceki sayfa">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7" /></svg>
+      </button>
+      <span>Sayfa {view.page}</span>
+      <button onclick={() => act(() => board.go(1))} disabled={view.atEnd} aria-label="Sonraki sayfa">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7" /></svg>
+      </button>
+      <button onclick={() => act(() => board.addPage())}>Sayfa ekle</button>
+      <button onclick={removePage}>Sayfayı sil</button>
+      <span class="sep"></span>
+      <button onclick={saveBoard} title="Bütün sayfaları kaydeder (Ctrl+S)">Tahtayı kaydet</button>
+      <button onclick={openBoard} title="Kaydedilmiş bir tahtayı açar (Ctrl+O)">Tahta aç</button>
+      <button onclick={savePicture} title="Bu sayfayı PNG resmi olarak kaydeder">Resim olarak kaydet</button>
+      <button onclick={() => exportBoard(BoardFile.BoardFilePictures)} disabled={exporting}
+        title="Her sayfayı seçilen klasöre ayrı bir PNG resmi olarak kaydeder">Tümünü resim olarak kaydet</button>
+      <button onclick={() => exportBoard(BoardFile.BoardFilePDF)} disabled={exporting}
+        title="Bütün sayfaları tek bir PDF belgesine kaydeder">PDF olarak kaydet</button>
+      <span class="sep"></span>
+      <div class="zoom" role="group" aria-label="Yakınlaştırma">
+        <button onclick={() => setZoom(zoom / 1.25)} disabled={zoom <= minZoom} aria-label="Uzaklaştır" title="Uzaklaştır (Ctrl+−)">−</button>
+        <button class="level" onclick={() => setZoom(1)} title="Sığdır (Ctrl+0)">%{Math.round(zoom * 100)}</button>
+        <button onclick={() => setZoom(zoom * 1.25)} disabled={zoom >= maxZoom} aria-label="Yakınlaştır" title="Yakınlaştır (Ctrl++)">+</button>
+      </div>
+    </nav>
+  </div>
 </div>
 
+{#if question}
+  <Dialog title="Aynı adda dosyalar var" onclose={() => question?.answer(false)}>
+    <p class="ask">Bu klasörde aynı adda {question.existing} dosya zaten var. Üzerlerine yazılsın mı?</p>
+    <div class="answers">
+      <button data-start onclick={() => question?.answer(false)}>Vazgeç</button>
+      <button class="primary" onclick={() => question?.answer(true)}>Üzerine yaz</button>
+    </div>
+  </Dialog>
+{/if}
+
 <style>
+  .foot { position: relative; }
+  .ask { margin: 0.75rem 0 1.25rem; }
+  .answers { display: flex; justify-content: flex-end; gap: 0.5rem; }
   .board-view { position: relative; height: 100%; display: flex; flex-direction: column; background: #dfe5e0; }
 
   .toolbar {
@@ -637,7 +717,7 @@
   .toast {
     position: absolute;
     left: 50%;
-    bottom: 4rem;
+    bottom: calc(100% + 0.75rem);
     translate: -50% 0;
     display: flex;
     align-items: center;
@@ -651,7 +731,8 @@
   }
   .toast button { padding: 0.25rem 0.7rem; background: #fff; color: var(--board-deep); border-color: #fff; font-weight: 650; }
 
-  .pages { display: flex; justify-content: center; align-items: center; gap: 0.5rem; padding: 0.5rem; }
+  .pages { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 0.5rem; padding: 0.5rem; }
+  .pages button { white-space: nowrap; }
   .pages span { min-width: 6.5rem; text-align: center; font-variant-numeric: tabular-nums; font-weight: 600; }
   .pages .sep { min-width: 0; width: 1px; height: 1.5rem; background: rgb(24 35 31 / 0.2); }
   .zoom { display: flex; gap: 0.2rem; }

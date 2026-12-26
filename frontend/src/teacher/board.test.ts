@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-  Board, boardHeight, boardWidth, layoutText, moved, pen, placePicture, readBoardFile, toBoard, writeBoardFile, type Item,
+  Board, boardHeight, boardWidth, layoutText, moved, pen, pictureSources, placePicture, readBoardFile, toBoard, writeBoardFile, type Item,
 } from "./board.ts";
 
 const line = (n: number): Item => ({ kind: "stroke", color: "#000", width: 3, alpha: 1, points: [n, n, n + 1, n + 1] });
@@ -178,4 +178,13 @@ test("a removed page comes back where it was", () => {
   assert.equal(b.pages.length, 3);
   assert.equal(b.index, 1);
   assert.deepEqual(b.page.items, [line(2)]);
+});
+
+test("a page's pictures are each named once, in order", () => {
+  const pic = (src: string): Item => ({ kind: "picture", src, x: 0, y: 0, w: 1, h: 1 });
+  assert.deepEqual(pictureSources([pic("data:image/png;base64,A"), line(1), pic("data:image/png;base64,B"), pic("data:image/png;base64,A")]), [
+    "data:image/png;base64,A",
+    "data:image/png;base64,B",
+  ]);
+  assert.deepEqual(pictureSources([line(1)]), []);
 });
