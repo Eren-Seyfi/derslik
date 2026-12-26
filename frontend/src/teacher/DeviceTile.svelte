@@ -3,7 +3,7 @@
   import { tileUpdate } from "./info";
   import { seen } from "./when";
 
-  let { device, picture, onenlarge, onpresent, ondismiss, onedit, onmove }: {
+  let { device, picture, onenlarge, onpresent, ondismiss, onedit, onmove, onlower, onchat }: {
     device: DeviceView;
     picture: number;
     onenlarge: () => void;
@@ -11,6 +11,8 @@
     ondismiss: () => void;
     onedit: () => void;
     onmove: (step: number) => void;
+    onlower: () => void;
+    onchat: () => void;
   } = $props();
 
   const states: Record<string, string> = {
@@ -82,6 +84,18 @@
       <button onclick={ondismiss}>Hayır</button>
     </div>
   {/if}
+  {#if device.handUp}
+    <div class="asks hand" role="status">
+      <p>✋ Söz istiyor</p>
+      <button class="yes" onclick={onlower}>Söz ver</button>
+    </div>
+  {/if}
+  {#if device.unread > 0}
+    <div class="asks mail" role="status">
+      <p>{device.unread} yeni mesaj</p>
+      <button onclick={onchat}>Oku</button>
+    </div>
+  {/if}
   <div class="body">
     <div class="text">
       <p class="state" role="status"><i aria-hidden="true"></i>{state}</p>
@@ -110,6 +124,7 @@
   .asks p { flex: 1; min-width: 0; margin: 0; font-size: 0.85rem; font-weight: 650; }
   .asks button { padding: 0.2rem 0.6rem; font-size: 0.85rem; }
   .asks .yes { background: var(--board); border-color: var(--board); color: #fff; }
+  .asks.mail { background: #e1ecf8; }
 
   .screen {
     width: 100%;

@@ -2,6 +2,7 @@
   import { onMount } from "svelte";
   import { Lock, Service, type DeviceView, type FilesView } from "../../bindings/derslik/internal/teacher";
   import AddByAddress from "./AddByAddress.svelte";
+  import ChatPanel from "./ChatPanel.svelte";
   import Backup from "./Backup.svelte";
   import type { Classroom } from "./classroom.svelte";
   import DeviceEdit from "./DeviceEdit.svelte";
@@ -35,6 +36,10 @@
   let sending = $state(false);
   let signingOut = $state(false);
   let showingInfo = $state(false);
+  let chatOpen = $state(false);
+  let chatWith = $state(""); // the student whose private chat is open
+  const chat = $derived(room.state?.chat);
+  const waiting = $derived((chat?.unread ?? 0) + (chat?.hands.length ?? 0));
   const warning = $derived(room.update ? newerStudent(room.update) : "");
   let removing = $state.raw<DeviceView>();
   let editingId = $state("");
@@ -151,6 +156,10 @@
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3.5h8l4 4V20a.5.5 0 0 1-.5.5h-11A.5.5 0 0 1 6 20Z" /><path d="M12 17v-6.5M9.2 13.2 12 10.4l2.8 2.8" /></svg>
       {files.active ? `Dosya gönderiliyor (${files.sent + files.failed}/${files.sent + files.failed + files.sending})` : "Dosya gönder"}
     </button>
+    <button class="send" onclick={() => (chatOpen = !chatOpen)} aria-pressed={chatOpen}>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H9l-4 4v-4H4Z" /></svg>
+      Sohbet{#if waiting > 0}<b class="count" aria-label="{waiting} bekleyen">{waiting}</b>{/if}
+    </button>
     <span class="gap"></span>
     <button onclick={() => (adding = "scan")}>Ağı tara</button>
     <button onclick={() => (adding = "address")}>Cihaz ekle</button>
@@ -172,6 +181,7 @@
     </div>
   {/if}
 
+  <div class="main">
   {#if devices.length === 0}
     <section class="empty">
       <h2>Henüz öğrenci bilgisayarı yok</h2>
@@ -202,11 +212,17 @@
             ondismiss={() => room.run(() => Service.DismissPresent(device.id))}
             onedit={() => (editingId = device.id)}
             onmove={(step) => moveBy(index, step)}
+            onlower={() => room.run(() => Service.LowerHand(device.id))}
+            onchat={() => { chatWith = device.id; chatOpen = true; }}
           />
         </li>
       {/each}
     </ul>
   {/if}
+  {#if chatOpen && room.state}
+    <ChatPanel {room} {devices} bind:student={chatWith} onclose={() => (chatOpen = false)} />
+  {/if}
+  </div>
 </div>
 
 {#if signingOut}
@@ -268,6 +284,10 @@
   nav button { padding: 0.25rem 0.7rem; border-color: transparent; background: none; color: var(--board); font-weight: 600; }
   nav button:hover:not(:disabled) { border-color: var(--line); }
   nav .gap { flex: 1; }
+  nav [aria-pressed="true"] { border-color: var(--line); background: #eef2ef; }
+  .count { min-width: 1.3rem; padding: 0 0.35rem; border-radius: 999px; background: var(--chalk); color: var(--ink); font-size: 0.75rem; text-align: center; }
+  .main { flex: 1; min-height: 0; display: flex; }
+  .main > :global(:first-child) { flex: 1; min-width: 0; }
   .send { display: flex; align-items: center; gap: 0.4rem; }
   .send svg { width: 1.15rem; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 
