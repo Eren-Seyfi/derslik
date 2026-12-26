@@ -19,7 +19,10 @@ const (
 	chatHistory    = 40              // per room, to a student that connects
 )
 
-var errChatText = errors.New("Mesaj boş ya da 500 karakterden uzun.")
+var (
+	errChatText    = errors.New("Mesaj boş ya da 500 karakterden uzun.")
+	errChatOffline = errors.New("Bu öğrenci şu an bağlı değil.")
+)
 
 // ChatSettings says what students may do; all of it starts off.
 type ChatSettings struct {
@@ -53,16 +56,13 @@ type chatState struct {
 	class    []ChatEntry
 	private  map[identity.Fingerprint][]ChatEntry
 	unread   map[identity.Fingerprint]int
-	// users is who was logged in at the computer when its private chat
-	// was written: another person there does not get it.
-	users map[identity.Fingerprint]string
 	hands []identity.Fingerprint
 	last  map[identity.Fingerprint]time.Time
 }
 
 func newChatState() chatState {
 	return chatState{private: map[identity.Fingerprint][]ChatEntry{}, unread: map[identity.Fingerprint]int{},
-		last: map[identity.Fingerprint]time.Time{}, users: map[identity.Fingerprint]string{}}
+		last: map[identity.Fingerprint]time.Time{}}
 }
 
 func (s *Server) chatGap() time.Duration {
@@ -108,19 +108,13 @@ func (s *Server) chatSettings() protocol.ChatSettings {
 	return protocol.ChatSettings{Hand: c.Hand, Private: c.Private, Class: c.Class}
 }
 
-// greetChat tells a student that connects what is allowed and what was said.
+// greetChat tells a student that connects what is allowed and what the class
+// said. Private messages are not sent again: nothing proves that the same
+// person sits at the computer, and the name it gives is only its word.
 func (s *Server) greetChat(sess *session) {
-	if u, ok := s.chat.users[sess.fp]; ok && u != sess.user {
-		s.forgetPrivate(sess.fp) // someone else sits there now
-	}
 	s.queue(sess, s.chatSettings())
 	for _, e := range lastOf(s.chat.class) {
 		m := post(e, protocol.RoomClass, sess)
-		m.Past = true
-		s.queue(sess, m)
-	}
-	for _, e := range lastOf(s.chat.private[sess.fp]) {
-		m := post(e, protocol.RoomPrivate, sess)
 		m.Past = true
 		s.queue(sess, m)
 	}
@@ -195,7 +189,6 @@ func (s *Server) onChatSend(sess *session, m protocol.ChatSend) {
 		return
 	}
 	s.chat.private[sess.fp] = kept(s.chat.private[sess.fp], e)
-	s.chat.users[sess.fp] = sess.user
 	s.chat.unread[sess.fp]++
 	s.queue(sess, post(e, protocol.RoomPrivate, sess))
 }
@@ -248,26 +241,23 @@ func (s *Server) SendClassChat(text string) error {
 	return nil
 }
 
-// SendPrivateChat writes to one student; one that is away gets it on
-// connecting.
+// SendPrivateChat writes to one connected student.
 func (s *Server) SendPrivateChat(fp identity.Fingerprint, text string) error {
 	if text = protocol.CleanChat(text); text == "" {
 		return errChatText
 	}
 	s.mu.Lock()
-	if !s.store.Has(fp) {
+	sess := s.sessions[fp]
+	if sess == nil {
 		s.mu.Unlock()
-		return ErrUnknownDevice
+		if !s.store.Has(fp) {
+			return ErrUnknownDevice
+		}
+		return errChatOffline
 	}
 	e := s.newEntry(identity.Fingerprint{}, text)
 	s.chat.private[fp] = kept(s.chat.private[fp], e)
-	if sess := s.sessions[fp]; sess != nil {
-		s.chat.users[fp] = sess.user
-		s.queue(sess, post(e, protocol.RoomPrivate, sess))
-	} else if _, ok := s.chat.users[fp]; !ok {
-		d, _ := s.store.Get(fp)
-		s.chat.users[fp] = d.Hostname // the last one seen there
-	}
+	s.queue(sess, post(e, protocol.RoomPrivate, sess))
 	s.mu.Unlock()
 	s.cfg.OnChange()
 	return nil
@@ -311,15 +301,10 @@ func (s *Server) LowerHand(fp identity.Fingerprint) {
 	s.cfg.OnChange()
 }
 
-func (s *Server) forgetPrivate(fp identity.Fingerprint) {
-	delete(s.chat.private, fp)
-	delete(s.chat.unread, fp)
-	delete(s.chat.users, fp)
-}
-
 // forgetChat drops what is kept of a removed device.
 func (s *Server) forgetChat(fp identity.Fingerprint) {
 	s.dropHand(fp, false)
-	s.forgetPrivate(fp)
+	delete(s.chat.private, fp)
+	delete(s.chat.unread, fp)
 	delete(s.chat.last, fp)
 }

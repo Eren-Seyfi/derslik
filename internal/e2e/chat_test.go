@@ -104,10 +104,13 @@ func TestChat(t *testing.T) {
 	a.stop()
 	eventually(t, "a gone", func() bool { return l.device("PC-A").Status == teacher.StatusOffline })
 	l.run(a)
-	eventually(t, "a back", func() bool { return a.chat().Connected && len(a.chat().Private) == 1 })
+	eventually(t, "a back", func() bool { return a.chat().Connected && len(a.chat().Class) == 1 })
 	time.Sleep(200 * time.Millisecond)
 	if got := texts(a.chat().Class); !slices.Equal(got, []string{"Herkese merhaba"}) {
 		t.Fatalf("after reconnect %v", got)
+	}
+	if len(a.chat().Private) != 0 {
+		t.Fatal("private messages sent again")
 	}
 
 	// Closing the class chat stops sending there; a raised hand falls with "hand".
@@ -123,9 +126,10 @@ func TestChat(t *testing.T) {
 	}
 }
 
-// Another person logged in at the same computer does not get the private
-// messages of the one before.
-func TestPrivateChatStaysWithItsUser(t *testing.T) {
+// Private messages are never sent again to a new connection: another person
+// may sit at the computer, and its name proves nothing. The teacher keeps
+// them, and cannot write to a student that is away.
+func TestPrivateChatIsNotSentAgain(t *testing.T) {
 	l := newLab(t)
 	a := l.pupil("Ayşe")
 	l.pair(a)
@@ -144,7 +148,13 @@ func TestPrivateChatStaysWithItsUser(t *testing.T) {
 	if got := a.chat().Private; len(got) != 0 {
 		t.Fatalf("Mehmet sees %v", texts(got))
 	}
-	if msgs, _ := l.svc.PrivateChat(id); len(msgs) != 0 {
-		t.Fatalf("kept %v", msgs)
+	if msgs, _ := l.svc.PrivateChat(id); len(msgs) != 1 {
+		t.Fatalf("teacher kept %v", msgs)
+	}
+	a.stop()
+	// The name follows the student's, as long as the teacher has not changed it.
+	eventually(t, "gone again", func() bool { return l.device("Mehmet").Status == teacher.StatusOffline })
+	if err := l.svc.SendPrivateChat(id, "Orada mısın?"); err == nil {
+		t.Fatal("wrote to a student that is away")
 	}
 }
