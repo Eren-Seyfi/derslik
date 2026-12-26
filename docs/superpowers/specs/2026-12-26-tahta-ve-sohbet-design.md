@@ -6,6 +6,7 @@
 - **Özel mesajlar yeni bağlantıya yeniden gönderilmez.** Öğrencinin bildirdiği kullanıcı adı kimlik değildir; aynı bilgisayara oturan başkası öncekinin özel konuşmasını almamalı. Özel konuşmayı yalnızca öğretmen saklar; bağlı olmayan öğrenciye özel mesaj yazılamaz ("Bu öğrenci şu an bağlı değil."). Bu yüzden "öğretmen sohbeti kapalıyken de yazabilir" kalır ama "bağlanana kendi özel sohbetinin son 50 mesajı gider" yoktur.
 - Bağlanana sınıf sohbetinin son 40 mesajı `ChatPost.Past` ile gider (pencere açmaz, okunmamış saymaz).
 - `ChatPost.Teacher` öğretmenin mesajını açıkça işaretler; öğrenci mesajının adı hiçbir zaman boş değildir (ad bulunamazsa "Öğrenci"). Kaldırılmış ya da yerine yenisi bağlanmış oturumun son mesajı atılır.
+- 1.1.0'dan sonra: ders bitince sınıf geçmişi öğretmende silinir; "Öğretmen", "Hoca", "Siz" gibi okunan öğrenci adına "(öğrenci)" eklenir; öğrencinin bağlantı sonunda kuyruğu boşaltması beklemez.
 - Öğretmenin üç anahtarı sohbet panelindedir ("söz isteyebilir", "öğretmene yazabilir", "sınıfa yazabilir"); panel ızgara görünümündedir, tahta açıkken görünmez.
 
 ## Amaç

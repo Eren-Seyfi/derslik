@@ -591,6 +591,9 @@ func (s *Server) StopLesson() {
 	}
 	s.lesson = time.Time{}
 	s.dropHands()
+	// The next lesson does not get this one's class chat. Windows open now
+	// keep it: a 1.1.0 student knows no message that clears them.
+	s.chat.class = nil
 	s.stopBroadcast()
 	s.unlock()
 	s.setEnlarged(identity.Fingerprint{})

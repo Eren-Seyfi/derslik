@@ -3,7 +3,10 @@ package teacher
 import (
 	"errors"
 	"slices"
+	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"derslik/internal/identity"
 	"derslik/internal/protocol"
@@ -81,12 +84,53 @@ func (s *Server) newEntry(from identity.Fingerprint, text string) ChatEntry {
 		e.Teacher = true
 	} else {
 		e.FromID = from.String()
-		e.From = "Öğrenci" // never empty: that would be the teacher
+		var name string
 		if d, ok := s.store.Get(from); ok {
-			e.From = protocol.CleanName(d.Name, e.From)
+			name = d.Name
 		}
+		e.From = senderName(name)
 	}
 	return e
+}
+
+const studentMark = " (öğrenci)"
+
+// senderName is a student's name as the chat shows it: never empty, and never
+// one that reads like the teacher or like "you". The name follows what the
+// student's computer says until the teacher changes it.
+func senderName(name string) string {
+	name = protocol.CleanName(name, "")
+	if name == "" {
+		return "Öğrenci"
+	}
+	folded := strings.Map(func(r rune) rune {
+		switch r = unicode.ToLower(r); r {
+		case 'ö':
+			return 'o'
+		case 'ğ':
+			return 'g'
+		case 'ı', 'i', 'î':
+			return 'i'
+		case 'ş':
+			return 's'
+		case 'ü', 'û':
+			return 'u'
+		case 'ç':
+			return 'c'
+		}
+		if unicode.IsLetter(r) {
+			return r
+		}
+		return -1
+	}, strings.ReplaceAll(name, "İ", "i"))
+	if !strings.HasPrefix(folded, "ogretmen") && !strings.HasPrefix(folded, "hoca") && folded != "siz" {
+		return name
+	}
+	r := []rune(name)
+	if room := protocol.MaxName - utf8.RuneCountInString(studentMark); len(r) > room {
+		name = strings.TrimSpace(string(r[:room]))
+	}
+	return name + studentMark
 }
 
 func kept(list []ChatEntry, e ChatEntry) []ChatEntry {

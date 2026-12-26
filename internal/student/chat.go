@@ -130,11 +130,20 @@ func (c *Chat) connected() {
 	c.change(func(s *ChatState) { *s = ChatState{Connected: true} })
 }
 
+// disconnected drops what this connection did not send, without waiting: the
+// session's writer may still be taking from out.
 func (c *Chat) disconnected() {
-	for len(c.out) > 0 { // nothing of this connection goes to the next
-		<-c.out
-	}
-	c.change(func(s *ChatState) { *s = ChatState{} })
+	c.change(func(s *ChatState) {
+		for {
+			select {
+			case <-c.out:
+				continue
+			default:
+			}
+			break
+		}
+		*s = ChatState{}
+	})
 }
 
 // take handles a chat message from the teacher; it reports whether m was one.

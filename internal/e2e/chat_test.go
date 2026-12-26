@@ -158,3 +158,28 @@ func TestPrivateChatIsNotSentAgain(t *testing.T) {
 		t.Fatal("wrote to a student that is away")
 	}
 }
+
+// What the class said stays with that lesson: one who connects after it
+// ended does not get it.
+func TestClassChatEndsWithTheLesson(t *testing.T) {
+	l := newLab(t)
+	a := l.pupil("PC-A")
+	l.pair(a)
+	l.run(a)
+	l.status("PC-A", teacher.StatusOnline)
+	l.ok(l.svc.StartLesson())
+	l.ok(l.svc.SendClassChat("Bu dersin notu"))
+	eventually(t, "sent", func() bool { return len(a.chat().Class) == 1 })
+	l.ok(l.svc.StopLesson())
+	if got := l.chatView().Class; len(got) != 0 {
+		t.Fatalf("teacher kept %v", got)
+	}
+	late := l.pupil("PC-LATE")
+	l.pair(late)
+	l.run(late)
+	eventually(t, "late connected", func() bool { return late.chat().Connected })
+	time.Sleep(300 * time.Millisecond)
+	if got := late.chat().Class; len(got) != 0 {
+		t.Fatalf("late got %v", texts(got))
+	}
+}
