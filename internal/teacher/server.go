@@ -79,6 +79,9 @@ type ServerConfig struct {
 	// FilesTimeout is how long a student may take to answer for the files
 	// it got. Zero means defaultFilesTimeout.
 	FilesTimeout time.Duration
+	// ChatGap is the least time between two messages of one student. Zero
+	// means defaultChatGap.
+	ChatGap time.Duration
 	// RememberDir is a folder only the current Windows user can write, where
 	// the teacher identity is kept so that the password is not asked again.
 	// Empty means the password is always asked.
@@ -148,6 +151,7 @@ type Server struct {
 	reported, setAside map[identity.Fingerprint]time.Time
 	versions           map[identity.Fingerprint]string // from the last hello
 	updateOnly         map[identity.Fingerprint]int    // connections of another protocol being updated
+	chat               chatState
 }
 
 // session is one connected student. Fields below mu belong to Server.mu.
@@ -200,7 +204,7 @@ func Start(cfg ServerConfig, id *identity.Identity, store *Store) (*Server, erro
 		sessions: map[identity.Fingerprint]*session{}, outdated: map[identity.Fingerprint]bool{},
 		updates: map[identity.Fingerprint]*updateDelivery{}, failedUpdate: map[identity.Fingerprint]string{},
 		reported: map[identity.Fingerprint]time.Time{}, setAside: map[identity.Fingerprint]time.Time{},
-		versions: map[identity.Fingerprint]string{}, updateOnly: map[identity.Fingerprint]int{}}
+		versions: map[identity.Fingerprint]string{}, updateOnly: map[identity.Fingerprint]int{}, chat: newChatState()}
 	s.update = loadUpdate(updateDir(cfg.Dir), cfg.ReleaseKey, s.buildMode(), s.ownVersion())
 	tlsCfg, err := identity.Server(id, store.Has)
 	if err != nil {
@@ -363,6 +367,10 @@ func (s *Server) serve(ctx context.Context, c *transport.Conn, cs *tls.Connectio
 			s.onPresentShown(sess, m)
 		case protocol.PresentRequest:
 			s.onPresentRequest(sess, m)
+		case protocol.HandRaise:
+			s.onHandRaise(sess, m)
+		case protocol.ChatSend:
+			s.onChatSend(sess, m)
 		default:
 			return
 		}
@@ -373,7 +381,7 @@ func (s *Server) serve(ctx context.Context, c *transport.Conn, cs *tls.Connectio
 func (s *Server) register(ctx context.Context, peer identity.VerifiedPeer, c *transport.Conn) (*session, context.Context, bool) {
 	ctx, cancel := context.WithCancel(ctx)
 	stop := context.AfterFunc(s.ctx, cancel)
-	sess := &session{fp: peer.Fingerprint, conn: c, ctx: ctx, out: make(chan protocol.Message, 16), done: ctx.Done(), control: ControlOff, welcomed: make(chan struct{}),
+	sess := &session{fp: peer.Fingerprint, conn: c, ctx: ctx, out: make(chan protocol.Message, 128), done: ctx.Done(), control: ControlOff, welcomed: make(chan struct{}),
 		pictures: stream.NewLatest[[]byte](),
 		cancel:   func() { stop(); cancel() }}
 
@@ -390,6 +398,7 @@ func (s *Server) register(ctx context.Context, peer identity.VerifiedPeer, c *tr
 	}
 	s.sessions[sess.fp] = sess
 	s.queue(sess, protocol.Welcome{Protocol: protocol.Version, AppVersion: s.ownVersion()})
+	s.greetChat(sess) // what was said fits in out: at most 2*chatHistory messages
 	if s.lock.mode != LockOff {
 		s.sendLock(sess)
 	}
@@ -423,6 +432,7 @@ func (s *Server) unregister(sess *session) {
 	s.endFiles(sess) // also when a newer connection replaced it
 	if s.sessions[sess.fp] == sess {
 		s.endWatch(sess, "disconnected")
+		s.dropHand(sess.fp, false)
 		delete(s.sessions, sess.fp)
 	}
 	s.mu.Unlock()
@@ -580,6 +590,7 @@ func (s *Server) StopLesson() {
 		return
 	}
 	s.lesson = time.Time{}
+	s.dropHands()
 	s.stopBroadcast()
 	s.unlock()
 	s.setEnlarged(identity.Fingerprint{})
@@ -610,6 +621,7 @@ func (s *Server) Remove(fp identity.Fingerprint) error {
 			delete(s.sessions, fp)
 		}
 		delete(s.outdated, fp)
+		s.forgetChat(fp)
 		s.audit.write(EventRemoved, d, "")
 	}
 	s.mu.Unlock()
@@ -638,6 +650,10 @@ type DeviceView struct {
 	WantsToPresent bool `json:"wantsToPresent"`
 	// Presenting: this screen is shown to the class now.
 	Presenting bool `json:"presenting"`
+	// HandUp: the student asks for the word.
+	HandUp bool `json:"handUp"`
+	// Unread private messages from this student.
+	Unread int `json:"unread"`
 	// Version is of the program there, as it said at its last connection.
 	Version string       `json:"version"`
 	Update  DeviceUpdate `json:"update"`
@@ -662,6 +678,8 @@ func (s *Server) Devices() []DeviceView {
 		}
 		v.Files, v.FilesPercent, v.FilesReason = s.deviceFiles(d.Fingerprint)
 		v.Version = s.versions[d.Fingerprint]
+		v.HandUp = s.handUp(d.Fingerprint)
+		v.Unread = s.chat.unread[d.Fingerprint]
 		if u := s.updates[d.Fingerprint]; u != nil {
 			v.Update = DeviceUpdate{State: u.state, Reason: u.reason}
 			if u.size > 0 {

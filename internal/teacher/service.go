@@ -44,6 +44,7 @@ type State struct {
 	Lock           Lock      `json:"lock"`
 	Files          FilesView `json:"files"`
 	DevPassword    string    `json:"devPassword"` // shown in a development build
+	Chat           ChatView  `json:"chat"`
 }
 
 // Service is the teacher interface's only way into the program.
@@ -101,9 +102,11 @@ func (s *Service) State() State {
 		if _, err := os.Stat(s.identityPath()); errors.Is(err, fs.ErrNotExist) {
 			phase = PhaseSetup
 		}
-		return State{Phase: phase, Devices: []DeviceView{}, Control: ControlOff, Broadcast: BroadcastOff, DevPassword: s.cfg.DevPassword}
+		return State{Phase: phase, Devices: []DeviceView{}, Control: ControlOff, Broadcast: BroadcastOff, DevPassword: s.cfg.DevPassword,
+			Chat: ChatView{Class: []ChatEntry{}, Hands: []string{}}}
 	}
-	st := State{Phase: PhaseOpen, Fingerprint: srv.id.Fingerprint().Display(), Devices: srv.Devices(), Broadcast: srv.Broadcast(), Lock: srv.Locked(), Files: srv.Files(), DevPassword: s.cfg.DevPassword}
+	st := State{Phase: PhaseOpen, Fingerprint: srv.id.Fingerprint().Display(), Devices: srv.Devices(), Broadcast: srv.Broadcast(), Lock: srv.Locked(), Files: srv.Files(), DevPassword: s.cfg.DevPassword,
+		Chat: srv.ChatView()}
 	st.Enlarged, st.Control = srv.Enlarged()
 	st.Presenting, st.PresentPending, st.PresentFailed = srv.Presentation()
 	if start, ok := srv.Lesson(); ok {
@@ -252,6 +255,53 @@ func (s *Service) Present(id string) error {
 // DismissPresent forgets a student's wish to show its screen.
 func (s *Service) DismissPresent(id string) error {
 	return s.edit(id, func(srv *Server, fp identity.Fingerprint) error { srv.DismissPresent(fp); return nil })
+}
+
+// SetChatSettings opens and closes raising hands, writing to the teacher and
+// writing to the class.
+func (s *Service) SetChatSettings(c ChatSettings) error {
+	srv, err := s.open()
+	if err != nil {
+		return err
+	}
+	srv.SetChatSettings(c)
+	return nil
+}
+
+// SendClassChat writes to every student.
+func (s *Service) SendClassChat(text string) error {
+	srv, err := s.open()
+	if err != nil {
+		return err
+	}
+	return srv.SendClassChat(text)
+}
+
+// SendPrivateChat writes to one student.
+func (s *Service) SendPrivateChat(id, text string) error {
+	return s.edit(id, func(srv *Server, fp identity.Fingerprint) error { return srv.SendPrivateChat(fp, text) })
+}
+
+// PrivateChat returns the messages with one student and counts them read.
+func (s *Service) PrivateChat(id string) ([]ChatEntry, error) {
+	var out []ChatEntry
+	err := s.edit(id, func(srv *Server, fp identity.Fingerprint) error { out = srv.PrivateChat(fp); return nil })
+	return out, err
+}
+
+// DeleteClassChat takes a class message away from every student.
+func (s *Service) DeleteClassChat(id uint32) error {
+	srv, err := s.open()
+	if err != nil {
+		return err
+	}
+	srv.DeleteClassChat(id)
+	return nil
+}
+
+// LowerHand gives a student the word.
+func (s *Service) LowerHand(id string) error {
+	return s.edit(id, func(srv *Server, fp identity.Fingerprint) error { srv.LowerHand(fp); return nil })
 }
 
 // ShowBoard shows the whiteboard to the students instead of the screen.

@@ -61,6 +61,8 @@ type Agent struct {
 	OnStatus  func(Status)
 	// OnPresent tells when the screen starts and stops being shown to the class.
 	OnPresent func(on bool)
+	// Chat is the hand and the messages of the current session.
+	Chat *Chat
 
 	// AppVersion is the version told to the teacher; empty is config.Version.
 	AppVersion string
@@ -93,6 +95,7 @@ func NewAgent(store Store, hostname string, c capture.Capturer, inj input.Inject
 		Seeker:         discovery.Seeker{Port: netguard.UDPPort, Policy: policy},
 		OnStatus:       func(Status) {},
 		OnPresent:      func(bool) {},
+		Chat:           NewChat(),
 		OnUpdate:       func(UpdateState) {},
 		RecheckPairing: 2 * time.Second,
 		LongWait:       5 * time.Minute,
@@ -300,6 +303,8 @@ func (a *Agent) session(ctx context.Context, c *transport.Conn) error {
 	}
 	a.OnStatus(StatusConnected)
 	a.Log.Info("öğretmene bağlanıldı")
+	a.Chat.connected()
+	defer a.Chat.disconnected()
 	defer func() {
 		cancel() // a hanging send must not keep keys pressed or a window up
 		now.stop()
@@ -331,6 +336,9 @@ func (a *Agent) session(ctx context.Context, c *transport.Conn) error {
 			if err := update.chunk(ctx, f); err != nil {
 				return err
 			}
+			continue
+		}
+		if a.Chat.take(m) {
 			continue
 		}
 		switch m := m.(type) {
@@ -424,6 +432,8 @@ func (a *Agent) sendRequests(ctx context.Context, c frameConn) {
 			c.Send(ctx, protocol.UpdateRequest{})
 		case want := <-a.asks:
 			c.Send(ctx, protocol.PresentRequest{Want: want})
+		case m := <-a.Chat.out:
+			c.Send(ctx, m)
 		}
 	}
 }

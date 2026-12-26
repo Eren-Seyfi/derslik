@@ -52,6 +52,8 @@ type (
 		Mine bool   `json:"mine,omitempty"`
 		Text string `json:"text"`
 		At   int64  `json:"at"` // Unix milliseconds of the teacher's clock
+		// Past marks what was said before the student connected.
+		Past bool `json:"past,omitempty"`
 	}
 	// ChatDelete takes a class message away from every window.
 	ChatDelete struct {

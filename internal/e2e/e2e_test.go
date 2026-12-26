@@ -83,6 +83,7 @@ type lab struct {
 	hostile      []netip.Addr
 	screen       *desk
 	filesTimeout time.Duration // zero: the program's own
+	chatGap      time.Duration // zero: the program's own
 	user         string        // the Windows user's own folder; empty: l.dir/kullanici
 	devPassword  string        // set in a development build
 	onAir        atomic.Int64  // calls of OnBroadcast
@@ -119,7 +120,7 @@ func (l *lab) open() {
 		OnChange: func() {}, OnFrame: func(string, uint32) { l.frames.Add(1) },
 		Screen: l.screen, OnBroadcast: func(on bool) { l.screen.covered.Store(on); l.onAir.Add(1) },
 		Covered:  func() bool { return l.screen.covered.Load() && !l.screen.exposed.Load() },
-		PickFile: func(bool, string) (string, error) { return l.file, nil }, FilesTimeout: l.filesTimeout,
+		PickFile: func(bool, string) (string, error) { return l.file, nil }, FilesTimeout: l.filesTimeout, ChatGap: l.chatGap,
 		RememberDir: cmp.Or(l.user, filepath.Join(l.dir, "kullanici")), DevPassword: l.devPassword,
 		ReleaseKey: l.releaseKey, PickUpdate: func() (string, error) { return l.updateFile, nil }})
 	l.ok(err)
